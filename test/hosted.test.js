@@ -5,10 +5,24 @@ import { readFileSync } from 'node:fs';
 import { hostedWorker } from '../src/hosted.js';
 import addon, { makeId } from '../src/index.js';
 
-test('hosted profiles isolate credentials and keep the same install URL through edits', async () => {
+test('hosted profiles isolate credentials and keep the same install URL through edits', async t => {
+  const storedImages = new Map();
+  const previousCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+  Object.defineProperty(globalThis, 'caches', { configurable: true, value: { default: {
+    match: async key => storedImages.get(key)?.clone(),
+    put: async (key, response) => { storedImages.set(key, response); }
+  } } });
+  t.after(() => {
+    if (previousCaches) Object.defineProperty(globalThis, 'caches', previousCaches);
+    else delete globalThis.caches;
+  });
   const database = new DatabaseSync(':memory:');
   database.exec(readFileSync(new URL('../hosted/migrations/0001_profiles.sql', import.meta.url), 'utf8'));
   database.exec(readFileSync(new URL('../hosted/migrations/0002_stream_languages.sql', import.meta.url), 'utf8'));
+  database.exec(readFileSync(new URL('../hosted/migrations/0003_first_catalog_at.sql', import.meta.url), 'utf8'));
+  database.exec(readFileSync(new URL('../hosted/migrations/0004_time_zone.sql', import.meta.url), 'utf8'));
+  const pending = [];
+  const context = { waitUntil: task => pending.push(task) };
   const env = {
     HOSTED_PROFILE_KEY: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url'),
     PROFILES: {
@@ -24,7 +38,13 @@ test('hosted profiles isolate credentials and keep the same install URL through 
     }
   };
   const requests = [];
-  const entry = { fetch: (request, runtime, _context, options) => addon.fetch(request, runtime, options) };
+  const entry = { fetch(request, runtime, _context, options) {
+    const path = new URL(request.url).pathname;
+    if (path.startsWith('/artwork/')) return new Response('png', { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600' } });
+    if (path === '/catalog/tv/live_now.json') return Response.json({ metas: [] });
+    if (path === '/catalog/tv/missing.json') return new Response(null, { status: 404 });
+    return addon.fetch(request, runtime, options);
+  } };
   const worker = hostedWorker(entry, async (url, options) => {
     requests.push({ hostname: url.hostname, search: url.search, redirect: options.redirect });
     if (url.pathname.endsWith('/manifest.json')) {
@@ -47,7 +67,7 @@ test('hosted profiles isolate credentials and keep the same install URL through 
       ...(body ? { 'content-type': 'application/json' } : {})
     },
     body: body && JSON.stringify(body)
-  }), env);
+  }), env, context);
   const create = async (manifestUrl, catalogs, streamLanguages) => {
     const response = await send('/api/profile', { method: 'POST', body: { manifestUrl, catalogs, streamLanguages } });
     assert.equal(response.status, 201);
@@ -63,6 +83,26 @@ test('hosted profiles isolate credentials and keep the same install URL through 
     const first = await create(upstream, ['league_ufc', 'live_now']);
     const second = await create('https://aio-two.example.org/private-two/manifest.json', ['league_nhl'], 'any');
     assert.notEqual(first.installUrl, second.installUrl);
+    assert.equal(first.timeZone, 'America/New_York');
+    const firstCatalog = first.installUrl.replace('/manifest.json', '/catalog/tv/live_now.json');
+    assert.equal((await send(first.installUrl)).status, 200);
+    assert.equal((await send(firstCatalog.replace('live_now', 'missing'))).status, 404);
+    assert.equal(pending.length, 0);
+    assert.equal((await send(firstCatalog)).status, 200);
+    assert.equal(pending.length, 1);
+    await Promise.all(pending);
+    assert.equal(database.prepare('SELECT COUNT(first_catalog_at) AS used FROM profiles').get().used, 1);
+    assert.equal((await send(firstCatalog)).status, 200);
+    assert.equal(pending.length, 1);
+    const matchup = { sport: 'hockey', name: 'Toronto vs Tampa Bay', teamA: 'Toronto', teamB: 'Tampa Bay' };
+    const poster = (profile, fields) => profile.installUrl.replace('/manifest.json', '/artwork/wide/' + makeId({ ...matchup, ...fields }) + '.png');
+    const firstArt = await send(poster(first, { sourceIds: [{ id: 'a' }] }));
+    assert.equal(firstArt.headers.get('x-sporthub-artwork-cache'), 'MISS');
+    await Promise.all(pending);
+    const secondArt = await send(poster(second, { sourceIds: [{ id: 'b' }] }));
+    assert.equal(secondArt.headers.get('x-sporthub-artwork-cache'), 'HIT');
+    assert.equal(await secondArt.text(), await firstArt.text());
+    assert.equal((await send(poster(second, { upcoming: true, timeLabel: '7:00 p.m.' }))).headers.get('x-sporthub-artwork-cache'), 'MISS');
     assert.ok(!JSON.stringify(first).includes('private-one'));
     const firstManifest = await (await send(first.installUrl)).json();
     assert.equal(firstManifest.name, 'Sport-O-Hub');
@@ -93,10 +133,11 @@ test('hosted profiles isolate credentials and keep the same install URL through 
     assert.deepEqual((await (await send('/api/profile', { token: management })).json()).catalogs, ['sport_winter']);
     assert.deepEqual((await (await send(first.installUrl)).json()).catalogs.map(row => row.id), ['sport_winter']);
     const update = await send('/api/profile', { method: 'PUT', token: management,
-      body: { catalogs: ['league_nfl', 'sport_darts'], streamLanguages: 'es,unknown' } });
+      body: { catalogs: ['league_nfl', 'sport_darts'], streamLanguages: 'es,unknown', timeZone: 'Asia/Riyadh' } });
     const edited = await update.json();
     assert.equal(edited.installUrl, first.installUrl);
     assert.equal(edited.streamLanguages, 'es,unknown');
+    assert.equal(edited.timeZone, 'Asia/Riyadh');
     assert.deepEqual(await urls(asset), ['spanish.mp4', 'dual.mp4', 'unknown.mp4']);
     await send('/api/profile', { method: 'PUT', token: management,
       body: { catalogs: ['league_nfl', 'sport_darts'], streamLanguages: 'english' } });

@@ -1,4 +1,4 @@
-# Sport-O-Hub 0.4.2
+# SportsHub 0.4.3
 
 ![Sport-O-Hub](assets/sport-o-hub.png)
 
@@ -12,7 +12,7 @@ Sport-O-Hub brings live games, upcoming fixtures, and matchup artwork to Nuvio. 
 
 The wizard guides you through AIOStreams setup, optional catalog selection, Cloudflare deployment, and installation in Nuvio.
 
-See the [0.4.2 changelog](CHANGELOG.md) and [hosted deployment instructions](hosted/README.md).
+See the [0.4.3 changelog](CHANGELOG.md) and [hosted deployment instructions](hosted/README.md).
 
 <details>
 <summary>Manual browser setup and troubleshooting</summary>
@@ -23,7 +23,7 @@ See the [0.4.2 changelog](CHANGELOG.md) and [hosted deployment instructions](hos
 
 1. Click **Deploy to Cloudflare**, connect your GitHub account, and choose a Worker name.
 2. Paste your configured AIOStreams manifest URL into `AIOSTREAMS_MANIFEST_URL` and click **Deploy**.
-3. For custom catalogs or language preferences, add the wizard’s `SPORTHUB_CATALOGS` or `SPORTHUB_STREAM_LANGUAGES` values under **Workers & Pages → Settings → Variables and Secrets** as text variables. Save and deploy your changes.
+3. For custom catalogs, language preferences, or a time zone other than New York, add the wizard’s `SPORTHUB_CATALOGS`, `SPORTHUB_STREAM_LANGUAGES`, or `SPORTHUB_TIME_ZONE` values under **Workers & Pages → Settings → Variables and Secrets** as text variables. Save and deploy your changes.
 4. Copy your Worker’s HTTPS address, append `/manifest.json`, and open it in your browser to check that it returns the Sport-O-Hub manifest.
 5. In Nuvio, open **Settings → Addons → Add Addon**, paste the Sport-O-Hub manifest URL, and install it. Open **Live Now** or **Upcoming Today** to check the setup.
 

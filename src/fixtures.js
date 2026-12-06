@@ -1,7 +1,7 @@
 import { fetchApiSports, fetchPwhl } from './metadata-sources.js';
 import { enabledCatalogs, optionalSports } from '../docs/catalogs.js';
 
-const TIME_ZONE = 'America/Toronto';
+import { defaultTimeZone, validatedTimeZone } from './time-zone.js';
 const FIXTURE_SPORTS = [
   '', 'Soccer', 'Ice Hockey', 'Fighting', 'Boxing', 'Tennis', 'Motorsport', 'Rugby', 'Volleyball', 'Darts', 'Cricket'
 ];
@@ -25,10 +25,10 @@ const cacheOptions = { cacheEverything: true, cacheTtlByStatus: { '200-299': 600
 const minutes = count => count * 60 * 1000;
 const staleLimit = minutes(360);
 const localDate = new Intl.DateTimeFormat('en-CA', {
-  timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit'
+  timeZone: defaultTimeZone, year: 'numeric', month: '2-digit', day: '2-digit'
 });
 const localTime = new Intl.DateTimeFormat('en-CA', {
-  timeZone: TIME_ZONE, hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+  timeZone: defaultTimeZone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
 });
 
 function fixtureFrom(row) {
@@ -111,14 +111,15 @@ async function fetchPostedSchedules(diagnostics) {
   return pages.flatMap(page => page.status === 'fulfilled' ? page.value : []);
 }
 
-async function scoreboardFixtures(date, fetchJson, includeLowerSoccer) {
+async function scoreboardFixtures(date, fetchJson, includeLowerSoccer, includeArabianSoccer, extendedDay) {
   const day = date.replaceAll('-', '');
   const adjacentDay = offset => new Date(Date.parse(date) + offset * 86400000).toISOString().slice(0, 10).replaceAll('-', '');
-  const feeds = includeLowerSoccer
-    ? [...SCOREBOARDS, ['soccer/eng.2', 'Soccer', 'English League Championship']]
-    : SCOREBOARDS;
+  const feeds = [...SCOREBOARDS];
+  if (includeLowerSoccer) feeds.push(['soccer/eng.2', 'Soccer', 'English League Championship']);
+  if (includeArabianSoccer) feeds.push(['soccer/ksa.1', 'Soccer', 'Saudi Pro League']);
   const results = await Promise.allSettled(feeds.map(async ([path, category, competition, group]) => {
     const dates = category === 'Motorsport' ? `${adjacentDay(-3)}-${adjacentDay(1)}`
+      : extendedDay ? `${adjacentDay(-1)}-${adjacentDay(1)}`
       : category === 'MMA' ? `${day}-${adjacentDay(1)}` : day;
     const params = new URLSearchParams({ dates });
     if (group) {
@@ -253,7 +254,7 @@ async function sportsDbSchedules(queries, fetchJson, { now, cache, origin, waitU
   });
 }
 
-async function metadataSnapshot(env, fetchJson, date, now, previous, scheduleCache, quick = false) {
+async function metadataSnapshot(env, fetchJson, date, now, previous, scheduleCache, quick = false, timeZone = defaultTimeZone, utcDates = null) {
   const midnight = Date.parse(`${date}T00:00:00Z`);
   const key = encodeURIComponent(env.THESPORTSDB_API_KEY || '123');
   const apiKey = env.API_SPORTS_KEY?.trim();
@@ -262,25 +263,27 @@ async function metadataSnapshot(env, fetchJson, date, now, previous, scheduleCac
     ...extraFixtureSports(env)
   ]
     .filter(sport => !apiKey || !['Soccer', 'Ice Hockey'].includes(sport));
-  const queries = [0, 1].flatMap(offset => {
-    const utcDate = new Date(midnight + offset * 86400000).toISOString().slice(0, 10);
+  const dates = utcDates ?? [0, 1].map(offset => new Date(midnight + offset * 86400000).toISOString().slice(0, 10));
+  const queries = dates.flatMap(utcDate => {
     const base = `https://www.thesportsdb.com/api/v1/json/${key}/eventsday.php?d=${utcDate}`;
     return sports.map(sport => ({
       id: `${utcDate}/${sport}`,
       url: sport ? `${base}&s=${encodeURIComponent(sport)}` : base
     }));
   });
-  const includeLowerSoccer = enabledCatalogs(env.SPORTHUB_CATALOGS).some(row => row.group === 'lower_soccer');
+  const selected = enabledCatalogs(env.SPORTHUB_CATALOGS);
+  const includeLowerSoccer = selected.some(row => row.group === 'lower_soccer');
+  const includeArabianSoccer = selected.some(row => row.group === 'arabian_soccer');
   const reuseApi = apiKey && previous?.apiSportsAt > now - minutes(60);
   const deadline = performance.now() + 2800;
   const remaining = () => Math.max(1, Math.ceil(deadline - performance.now()));
   const getJson = quick ? (url, timeout, cf) => fetchJson(url, Math.min(timeout || 8000, remaining()), cf) : fetchJson;
   const get = quick ? (input, options) => fetch(input, { ...options, signal: AbortSignal.timeout(remaining()) }) : fetch;
   const [results, scoreboards, pwhl, api, motoGp] = await Promise.all([
-    sportsDbSchedules(queries, getJson, { ...scheduleCache, requestBudget: quick ? 5 : (apiKey ? 20 : 24) - Number(includeLowerSoccer) }),
-    scoreboardFixtures(date, getJson, includeLowerSoccer),
+    sportsDbSchedules(queries, getJson, { ...scheduleCache, requestBudget: quick ? 5 : (apiKey ? 20 : 24) - Number(includeLowerSoccer) - Number(includeArabianSoccer) }),
+    scoreboardFixtures(date, getJson, includeLowerSoccer, includeArabianSoccer, timeZone !== defaultTimeZone),
     fetchPwhl(get).then(rows => ({ rows, failed: false }), () => ({ rows: [], failed: true })),
-    reuseApi ? null : fetchApiSports(apiKey, date, get),
+    reuseApi ? null : fetchApiSports(apiKey, date, get, timeZone),
     motoGpFixtures(date, getJson, scheduleCache).then(rows => ({ rows }), () => ({ rows: [], failed: true }))
   ]);
   const fixtures = new Map();
@@ -335,15 +338,28 @@ const pendingFixtureRefreshes = new Set();
 export async function loadFixtures(env, fetchJson, {
   now = Date.now(), cache, origin, waitUntil
 } = {}) {
-  const date = localDate.format(now);
+  const timeZone = validatedTimeZone(env.SPORTHUB_TIME_ZONE) || defaultTimeZone;
+  const dateFormatter = timeZone === defaultTimeZone ? localDate : new Intl.DateTimeFormat('en-CA', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit'
+  });
+  const timeFormatter = timeZone === defaultTimeZone ? localTime : new Intl.DateTimeFormat('en-CA', {
+    timeZone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+  });
+  const date = dateFormatter.format(now);
+  const midnight = Date.parse(date + 'T00:00:00Z');
+  const utcDates = timeZone === defaultTimeZone ? null : [0, -1, 1].flatMap(offset => {
+    const start = midnight + offset * 86400000;
+    return dateFormatter.format(start) <= date && dateFormatter.format(start + 86399999) >= date
+      ? [new Date(start).toISOString().slice(0, 10)] : [];
+  });
   let cacheKey;
   let settingsHash;
   let previous;
   if (cache && origin) {
-    const settings = JSON.stringify([env.THESPORTSDB_API_KEY || '', env.API_SPORTS_KEY || '', enabledCatalogs(env.SPORTHUB_CATALOGS).some(row => row.group === 'lower_soccer'), ...extraFixtureSports(env)]);
+    const settings = JSON.stringify([env.THESPORTSDB_API_KEY || '', env.API_SPORTS_KEY || '', timeZone, enabledCatalogs(env.SPORTHUB_CATALOGS).map(row => row.group).filter(Boolean), ...extraFixtureSports(env)]);
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(settings)));
     settingsHash = [...digest].map(byte => byte.toString(16).padStart(2, '0')).join('');
-    cacheKey = new Request(new URL(`/.sportshub-cache/fixtures/v4/${date}/full/${settingsHash}`, origin));
+    cacheKey = new Request(new URL(`/.sportshub-cache/fixtures/v5/${date}/full/${settingsHash}`, origin));
     try {
       const response = await cache.match(cacheKey);
       if (response) previous = await response.json();
@@ -353,7 +369,7 @@ export async function loadFixtures(env, fetchJson, {
   const fresh = previous?.refreshedAt > now - minutes(10) && !previous.partial;
   const canReuse = fast && previous?.refreshedAt > now - minutes(30);
   const build = async (quick, background = false) => {
-    const result = await metadataSnapshot(env, fetchJson, date, now, previous, { cache, origin, waitUntil, now, settingsHash }, quick);
+    const result = await metadataSnapshot(env, fetchJson, date, now, previous, { cache, origin, waitUntil, now, settingsHash }, quick, timeZone, utcDates);
     if (cacheKey) {
       const save = cache.put(cacheKey, Response.json(result, {
         headers: { 'cache-control': 'public, max-age=21600' }
@@ -373,7 +389,8 @@ export async function loadFixtures(env, fetchJson, {
   return {
     ...snapshot, cached: Boolean(fresh || canReuse),
     refreshing: Boolean(!fresh && canReuse),
-    isUpcoming: fixture => fixture.start > now && localDate.format(fixture.start) === date
+    formatTime: start => Number.isFinite(start) ? timeFormatter.format(start) : '',
+    isUpcoming: fixture => fixture.start > now && dateFormatter.format(fixture.start) === date
       && !/finished|completed|ended|after extra time|after penalties|^ft$|^live$/i.test(fixture.status)
   };
 }

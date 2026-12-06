@@ -1,6 +1,17 @@
 import { catalogs, standardCatalogs } from './catalogs.js';
 import { languages } from './languages.js';
 
+const timeZonePicker = document.querySelector('#time-zone');
+const availableZones = Intl.supportedValuesOf?.('timeZone') ?? ['America/Los_Angeles', 'Europe/London', 'Asia/Riyadh', 'Asia/Tokyo', 'Australia/Sydney'];
+function addTimeZone(zone) {
+  if ([...timeZonePicker.options].some(option => option.value === zone)) return;
+  const option = document.createElement('option');
+  option.value = zone;
+  option.textContent = zone.replaceAll('_', ' ');
+  timeZonePicker.append(option);
+}
+for (const zone of ['UTC', ...availableZones]) addTimeZone(zone);
+
 const templateUrl = 'https://raw.githubusercontent.com/reelhumann-glitch/sportshub/main/aiostreams-template.json';
 const $ = selector => document.querySelector(selector);
 const sections = [...document.querySelectorAll('[data-step]')];
@@ -136,6 +147,7 @@ document.querySelector('.panel').addEventListener('change', () => {
 $('#worker-url').addEventListener('input', () => { $('#manifest-preview').textContent = manifestLink(); });
 $('[data-copy=template]').addEventListener('click', () => copy(templateUrl, 'Template URL copied.'));
 $('[data-copy=catalogs]').addEventListener('click', () => copy($('#catalog-value').value, 'Catalog value copied.'));
+$('[data-copy=timezone]').addEventListener('click', () => copy(timeZonePicker.value, 'Time zone copied.'));
 $('[data-copy=language]').addEventListener('click', () => copy($('#language-value').value, 'Language setting copied.'));
 $('[data-copy=manifest]').addEventListener('click', () => copy(manifestLink(), 'Install link copied.'));
 refresh();

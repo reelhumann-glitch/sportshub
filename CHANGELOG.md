@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.3
+
+- Add a time zone picker to the hosted Sport-O-Hub setup and the self-hosted SportsHub wizard. Kickoff times and Upcoming Today use the selected zone, including daylight saving time. Existing installs default to America/New_York.
+- Add Arabian Soccer Leagues as an optional soccer catalog, with a Saudi Pro League scoreboard feed and recognition for supported regional competitions when schedule or add-on data is available.
+- Cache rendered PNG artwork across repeated requests, with separate entries for live and scheduled cards. The personal trial measured 0–1 ms of CPU on cache hits.
+- Include the hosted AIOStreams getting-started guide, the English-only explanation, and first successful catalog-use tracking for hosted profiles.
+- Label the self-hosted add-on SportsHub and the hosted add-on Sport-O-Hub. Both retain the existing add-on ID.
+
 ## 0.4.2
 
 - Sport-O-Hub gets a new name and wordmark.

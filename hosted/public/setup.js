@@ -1,3 +1,14 @@
+const timeZonePicker = document.querySelector('#time-zone');
+const availableZones = Intl.supportedValuesOf?.('timeZone') ?? ['America/Los_Angeles', 'Europe/London', 'Asia/Riyadh', 'Asia/Tokyo', 'Australia/Sydney'];
+function addTimeZone(zone) {
+  if ([...timeZonePicker.options].some(option => option.value === zone)) return;
+  const option = document.createElement('option');
+  option.value = zone;
+  option.textContent = zone.replaceAll('_', ' ');
+  timeZonePicker.append(option);
+}
+for (const zone of ['UTC', ...availableZones]) addTimeZone(zone);
+
 const form = document.querySelector('#profile');
 const rowList = document.querySelector('#catalogs');
 const manifest = document.querySelector('#manifest');
@@ -10,6 +21,7 @@ const languageModes = [...form.elements.namedItem('language-mode')];
 const languageOptions = document.querySelector('#language-options');
 const languageList = document.querySelector('#language-list');
 let manageToken = new URLSearchParams(location.hash.slice(1)).get('manage');
+if (manageToken) document.querySelector('#getting-started').hidden = true;
 
 function announce(message, error = false) {
   status.textContent = message;
@@ -103,7 +115,7 @@ form.addEventListener('submit', async event => {
   announce(manageToken ? 'Saving your profile…' : 'Checking your AIOStreams link…');
   try {
     const profile = await api('/api/profile', manageToken ? 'PUT' : 'POST', {
-      manifestUrl: manifest.value.trim(), catalogs, streamLanguages
+      manifestUrl: manifest.value.trim(), catalogs, streamLanguages, timeZone: timeZonePicker.value
     });
     if (profile.manageUrl) {
       const hash = new URL(profile.manageUrl).hash;
@@ -163,6 +175,8 @@ try {
     showLinks(profile);
     renderRows(rows, new Set(profile.catalogs));
     renderLanguages(languages, profile.streamLanguages || 'preferred');
+    addTimeZone(profile.timeZone || 'America/New_York');
+    timeZonePicker.value = profile.timeZone || 'America/New_York';
   } else {
     renderRows(rows, new Set(['live_now', 'upcoming_today']));
     renderLanguages(languages, 'preferred');

@@ -51,7 +51,9 @@ export const catalogs = [
   {
     id: 'sport_soccer_lower', name: '⚽ Lower Soccer Leagues', extra: [], sport: 'soccer',
     group: 'lower_soccer', extraSport: 'EFL Championship, League One, League Two, and other second or lower divisions'
-  }
+  },
+  { id: 'sport_soccer_arabian', name: '⚽ Arabian Soccer Leagues', extra: [], sport: 'soccer', optional: true,
+    group: 'arabian_soccer', extraSport: 'Saudi Pro League and supported leagues across the Arabian Peninsula' }
 ];
 
 export const standardCatalogs = catalogs.filter(catalog => !catalog.league && !catalog.optional);

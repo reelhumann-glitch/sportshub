@@ -1,5 +1,7 @@
 import { catalogs, currentCatalogId, optionalSports, sports } from '../docs/catalogs.js';
 import { languages } from '../docs/languages.js';
+import { parseId } from './index.js';
+import { defaultTimeZone, validatedTimeZone } from './time-zone.js';
 
 const validRows = new Set(catalogs.map(row => row.id));
 const languageOptions = languages.map(([code, label]) => ({ code, label }));
@@ -10,7 +12,7 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const privateHeaders = { 'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer' };
 const catalogData = catalogs.map(({ id, name, sport, optional }) => ({
-  id, name, group: sport === 'boxing' ? 'Combat Sports'
+  id, name, group: sport === 'soccer' ? 'Soccer' : sport === 'boxing' ? 'Combat Sports'
     : optional || sport === 'winter' ? 'More sports' : sports.find(([key]) => key === sport)?.[1] || 'Overview'
 }));
 
@@ -164,6 +166,12 @@ function languagePreference(value = 'preferred') {
   throw new RequestError('Choose a language mode or select at least one supported language.');
 }
 
+function profileTimeZone(value) {
+  const zone = validatedTimeZone(value);
+  if (!zone) throw new RequestError('Choose a valid time zone.');
+  return zone;
+}
+
 function manifestLink(origin, token) {
   return new URL('/p/' + token + '/manifest.json', origin).href;
 }
@@ -196,21 +204,22 @@ async function profileApi(request, url, env, networkFetch) {
     const input = await profileInput(request);
     const rows = selectedRows(input.catalogs);
     const streamLanguages = languagePreference(input.streamLanguages);
+    const timeZone = profileTimeZone(input.timeZone ?? defaultTimeZone);
     const manifestUrl = await validateManifest(input.manifestUrl, url.hostname, networkFetch);
     const installToken = newToken(), manageToken = newToken();
     const [installHash, manageHash] = await Promise.all([tokenHash(installToken), tokenHash(manageToken)]);
     const config = await encryptConfig(secret, installHash, { installToken, manifestUrl });
-    await db.prepare('INSERT INTO profiles (install_hash, manage_hash, encrypted_config, catalogs, stream_languages) VALUES (?, ?, ?, ?, ?)')
-      .bind(installHash, manageHash, config, JSON.stringify(rows), streamLanguages).run();
+    await db.prepare('INSERT INTO profiles (install_hash, manage_hash, encrypted_config, catalogs, stream_languages, time_zone) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(installHash, manageHash, config, JSON.stringify(rows), streamLanguages, timeZone).run();
     return reply({
       installUrl: manifestLink(url.origin, installToken), manageUrl: url.origin + '/#manage=' + manageToken,
-      catalogs: rows, streamLanguages
+      catalogs: rows, streamLanguages, timeZone
     }, 201);
   }
   const token = request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]{32})$/)?.[1];
   if (!token) throw new RequestError('Open your private management link.', 401);
   const manageHash = await tokenHash(token);
-  const row = await db.prepare('SELECT install_hash, encrypted_config, catalogs, stream_languages FROM profiles WHERE manage_hash = ?')
+  const row = await db.prepare('SELECT install_hash, encrypted_config, catalogs, stream_languages, time_zone FROM profiles WHERE manage_hash = ?')
     .bind(manageHash).first();
   if (!row) throw new RequestError('This profile is unavailable.', 404);
   if (request.method === 'DELETE') {
@@ -220,16 +229,33 @@ async function profileApi(request, url, env, networkFetch) {
   const config = await decryptConfig(secret, row);
   let rows = selectedRows(JSON.parse(row.catalogs));
   let streamLanguages = row.stream_languages;
+  let timeZone = row.time_zone;
   if (request.method === 'PUT') {
     const input = await profileInput(request);
     rows = selectedRows(input.catalogs);
     streamLanguages = languagePreference(input.streamLanguages ?? streamLanguages);
+    timeZone = profileTimeZone(input.timeZone ?? timeZone);
     if (input.manifestUrl) config.manifestUrl = await validateManifest(input.manifestUrl, url.hostname, networkFetch);
     const encrypted = await encryptConfig(secret, row.install_hash, config);
-    await db.prepare('UPDATE profiles SET encrypted_config = ?, catalogs = ?, stream_languages = ? WHERE manage_hash = ?')
-      .bind(encrypted, JSON.stringify(rows), streamLanguages, manageHash).run();
+    await db.prepare('UPDATE profiles SET encrypted_config = ?, catalogs = ?, stream_languages = ?, time_zone = ? WHERE manage_hash = ?')
+      .bind(encrypted, JSON.stringify(rows), streamLanguages, timeZone, manageHash).run();
   }
-  return reply({ installUrl: manifestLink(url.origin, config.installToken), catalogs: rows, streamLanguages });
+  return reply({ installUrl: manifestLink(url.origin, config.installToken), catalogs: rows, streamLanguages, timeZone });
+}
+
+async function artworkCacheKey(url, path) {
+  const match = /^\/artwork\/(?:(wide|background)\/)?(sh_[\w-]+)\.png$/.exec(path);
+  if (!match) return null;
+  const event = parseId(match[2]);
+  if (!event || typeof event !== 'object') return null;
+  const { sport, category, competition, name, teamA, teamB, badgeA, badgeB, fallbackBadgeA, fallbackBadgeB } = event;
+  // Include the artwork inputs only. Profile links and provider IDs must stay out of the key.
+  const key = await tokenHash(JSON.stringify([
+    match[1], sport, category, competition, name, teamA, teamB,
+    badgeA, badgeB, fallbackBadgeA, fallbackBadgeB, Boolean(event.upcoming),
+    event.upcoming ? event.timeLabel : null
+  ]));
+  return new URL('/_artwork-cache/png-v1/' + key, url.origin).href;
 }
 
 export function hostedWorker(addon, networkFetch = (...args) => fetch(...args)) {
@@ -257,28 +283,55 @@ export function hostedWorker(addon, networkFetch = (...args) => fetch(...args)) 
         }
         if (request.method !== 'GET') throw new RequestError('Method not allowed.', 405);
         if (!env.PROFILES || !env.HOSTED_PROFILE_KEY) throw new RequestError('Profile storage is unavailable.', 503);
-        const row = await env.PROFILES.prepare('SELECT install_hash, encrypted_config, catalogs, stream_languages FROM profiles WHERE install_hash = ?')
+        const row = await env.PROFILES.prepare('SELECT install_hash, encrypted_config, catalogs, stream_languages, time_zone, first_catalog_at FROM profiles WHERE install_hash = ?')
           .bind(await tokenHash(route[1])).first();
         if (!row) return Response.json({ error: 'Profile not found.' }, { status: 404, headers: {
           ...privateHeaders, 'access-control-allow-origin': '*'
         } });
-        const { manifestUrl } = await decryptConfig(env.HOSTED_PROFILE_KEY, row);
-        const runtime = {
-          AIOSTREAMS_MANIFEST_URL: manifestUrl,
-          SPORTHUB_CATALOGS: JSON.parse(row.catalogs).join(','),
-          SPORTHUB_STREAM_LANGUAGES: row.stream_languages,
-          SPORTHUB_CHECK_LIVE_ADDON_STREAMS: 'true',
-          SPORTHUB_CHECK_SCOREBOARD_STREAMS: 'true',
-          SPORTHUB_FAST_RESPONSES: env.SPORTHUB_FAST_RESPONSES,
-          SPORTHUB_POSTED_SCHEDULES: env.SPORTHUB_POSTED_SCHEDULES ?? 'false',
-          FETCH_AIOSTREAMS: upstreamFetch(new URL(manifestUrl), networkFetch)
+        const cache = globalThis.caches?.default;
+        const cacheKey = cache && context?.waitUntil ? await artworkCacheKey(url, route[2]) : null;
+        let artworkStatus;
+        let result;
+        if (cacheKey) {
+          result = await cache.match(cacheKey).catch(() => undefined);
+          if (result) artworkStatus = 'HIT';
+        }
+        const render = async () => {
+          const { manifestUrl } = await decryptConfig(env.HOSTED_PROFILE_KEY, row);
+          const runtime = {
+            AIOSTREAMS_MANIFEST_URL: manifestUrl,
+            SPORTHUB_CATALOGS: JSON.parse(row.catalogs).join(','),
+            SPORTHUB_STREAM_LANGUAGES: row.stream_languages,
+            SPORTHUB_TIME_ZONE: row.time_zone,
+            SPORTHUB_HOSTED: true,
+            SPORTHUB_CHECK_LIVE_ADDON_STREAMS: 'true',
+            SPORTHUB_CHECK_SCOREBOARD_STREAMS: 'true',
+            SPORTHUB_FAST_RESPONSES: env.SPORTHUB_FAST_RESPONSES,
+            SPORTHUB_POSTED_SCHEDULES: env.SPORTHUB_POSTED_SCHEDULES ?? 'false',
+            FETCH_AIOSTREAMS: upstreamFetch(new URL(manifestUrl), networkFetch)
+          };
+          const publicBase = url.origin + '/p/' + route[1];
+          url.pathname = route[2];
+          return addon.fetch(new Request(url, { method: 'GET' }), runtime, context, { publicBase });
         };
-        const publicBase = url.origin + '/p/' + route[1];
-        url.pathname = route[2];
-        const result = await addon.fetch(new Request(url, { method: 'GET' }), runtime, context, { publicBase });
+        if (!result) {
+          result = await render();
+          if (cacheKey) {
+            artworkStatus = 'MISS';
+            if (result.ok && result.headers.get('content-type') === 'image/png') {
+              context.waitUntil(cache.put(cacheKey, result.clone()).catch(() => {}));
+            }
+          }
+        }
+        if (result.ok && route[2].startsWith('/catalog/') && !row.first_catalog_at && context?.waitUntil) {
+          context.waitUntil(env.PROFILES.prepare(
+            'UPDATE profiles SET first_catalog_at = CURRENT_TIMESTAMP WHERE install_hash = ? AND first_catalog_at IS NULL'
+          ).bind(row.install_hash).run().catch(() => {}));
+        }
         const headers = new Headers(result.headers);
         headers.set('cache-control', route[2].startsWith('/artwork/') ? 'private, max-age=300' : 'private, no-store');
         headers.set('referrer-policy', 'no-referrer');
+        if (artworkStatus) headers.set('x-sporthub-artwork-cache', artworkStatus);
         return new Response(result.body, { status: result.status, headers });
       } catch (error) {
         if (error instanceof RequestError) return reply({ error: error.message }, error.status);

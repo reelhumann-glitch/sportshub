@@ -43,11 +43,11 @@ export async function fetchPwhl(fetchImpl = fetch) {
   });
 }
 
-export async function fetchApiSports(key, date, fetchImpl = fetch) {
+export async function fetchApiSports(key, date, fetchImpl = fetch, timeZone = 'America/New_York') {
   if (!key) return { rows: [], failed: false };
   const results = await Promise.allSettled(apiSports.map(async ([endpoint, sport]) => {
     const url = new URL(endpoint);
-    url.search = new URLSearchParams({ date, timezone: 'America/Toronto' });
+    url.search = new URLSearchParams({ date, timezone: timeZone });
     const response = await fetchImpl(url.href, {
       headers: { 'x-apisports-key': key.trim(), accept: 'application/json' },
       redirect: 'manual', signal: AbortSignal.timeout(6500)

@@ -193,3 +193,24 @@ test('artwork falls back to an addon logo if the metadata logo fails', async t =
   assert.deepEqual(requested, [badge.replace('359', '123'), badge]);
   assert.match(await poster.text(), /data:image\/png;base64,AQID/);
 });
+
+test('viewer time zone changes the calendar day and kickoff time, and Saudi fixtures are opt-in', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
+  const seen = [];
+  const fetchJson = async url => {
+    seen.push(url);
+    return { events: [] };
+  };
+  const now = Date.parse('2026-12-07T02:00:00Z');
+  const fixture = { start: Date.parse('2026-12-07T05:30:00Z'), status: '' };
+  const eastern = await loadFixtures({}, fetchJson, { now });
+  assert.equal(eastern.isUpcoming(fixture), false);
+  assert.match(eastern.formatTime(fixture.start), /12:30/);
+  assert.ok(!seen.some(url => url.includes('/ksa.1/')));
+  const riyadh = await loadFixtures({
+    SPORTHUB_TIME_ZONE: 'Asia/Riyadh', SPORTHUB_CATALOGS: 'upcoming_today,sport_soccer_arabian'
+  }, fetchJson, { now });
+  assert.equal(riyadh.isUpcoming(fixture), true);
+  assert.match(riyadh.formatTime(fixture.start), /8:30/);
+  assert.ok(seen.some(url => url.includes('/ksa.1/')));
+});

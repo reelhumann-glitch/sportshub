@@ -13,12 +13,36 @@
       <h1>Sport-O-Hub <small>Hosted Beta</small></h1>
       <p>Choose your sports rows and get a private add-on link for Nuvio.</p>
     </header>
+    <section id="getting-started" aria-labelledby="getting-started-title">
+      <h2 id="getting-started-title">Get your AIOStreams link</h2>
+      <p>Sport-O-Hub hosts the add-on for you. You’ll need a configured AIOStreams manifest and Nuvio. If your AIOStreams manifest already includes live sports add-ons, paste it below.</p>
+      <details>
+        <summary>Set up AIOStreams for live sports</summary>
+        <ol>
+          <li>Set up at least one sports add-on and copy its manifest URL.
+            <ul>
+              <li><a href="https://nuviosports.xyz/configure" target="_blank" rel="noopener noreferrer">Nuvio Live Sports</a></li>
+              <li><a href="https://cncverse.dpdns.org/" target="_blank" rel="noopener noreferrer">CNCVerse</a> with live event catalogs enabled</li>
+              <li><a href="https://pengu.uk/" target="_blank" rel="noopener noreferrer">PenguPlay</a> with live sports enabled</li>
+              <li><a href="https://stremverse1.alwaysdata.net/configure" target="_blank" rel="noopener noreferrer">StremVerse</a> with Live Events enabled</li>
+              <li><a href="https://sports.nebulapro.xyz/sports" target="_blank" rel="noopener noreferrer">Nebula Sports</a></li>
+            </ul>
+          </li>
+          <li><a href="https://aiostreams.fortheweak.cloud/stremio/configure?template=https%3A%2F%2Fraw.githubusercontent.com%2Freelhumann-glitch%2Fsportshub%2Fmain%2Faiostreams-template.json" target="_blank" rel="noopener noreferrer">Open the sports template in AIOStreams</a> and paste your add-on manifest URLs. For your own AIOStreams instance, import the <a href="https://raw.githubusercontent.com/reelhumann-glitch/sportshub/main/aiostreams-template.json" target="_blank" rel="noopener noreferrer">template URL</a> and enable Live and HTTP streams.</li>
+          <li>Save your AIOStreams configuration. Copy the AIOStreams manifest URL from its install page and paste it below.</li>
+        </ol>
+      </details>
+    </section>
     <form id="profile">
       <label for="manifest">AIOStreams manifest URL</label>
-      <p id="manifest-sources">Enable sports add-ons in AIOStreams first, such as Nuvio Live Sports, CNCVerse, or PenguPlay with live sports enabled.</p>
+      <p id="manifest-sources">Use the manifest from an AIOStreams configuration with live sports add-ons enabled.</p>
       <input id="manifest" type="url" placeholder="https://…/manifest.json" required maxlength="4096"
         autocomplete="off" spellcheck="false" aria-describedby="manifest-sources manifest-help">
       <p id="manifest-help">Paste the configured manifest URL from your AIOStreams install page.</p>
+      <h2>Schedule</h2>
+      <label for="time-zone">Time zone</label>
+      <select id="time-zone" aria-describedby="time-zone-help"><option value="America/New_York">America/New York (default)</option></select>
+      <p id="time-zone-help">Sets kickoff times and which games appear in Upcoming Today.</p>
       <h2>Catalogs</h2>
       <div id="catalogs"></div>
       <h2 id="languages-title">Stream languages</h2>
@@ -28,7 +52,7 @@
         <label><input type="radio" name="language-mode" value="any"> Any language</label>
         <label><input type="radio" name="language-mode" value="selected"> Choose languages</label>
       </fieldset>
-      <p id="language-help">English preferred keeps all languages and favors English. Filters use language information from your sources.</p>
+      <p id="language-help">English only hides streams with an unknown language. English preferred keeps those streams and other languages while favoring English. Filters use language information from your sources.</p>
       <fieldset id="language-options" hidden>
         <legend>Languages to include</legend>
         <div id="language-list"></div>

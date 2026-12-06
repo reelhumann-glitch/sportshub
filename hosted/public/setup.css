@@ -10,12 +10,18 @@
 body { margin: 0; }
 main { max-width: 57rem; margin: 0 auto; padding: 3rem 1.25rem; }
 header { margin-bottom: 2rem; }
+#getting-started { border: 1px solid #3b4755; border-radius: .55rem; padding: 1rem 1.15rem; margin-bottom: 1.5rem; }
+#getting-started h2 { margin-top: 0; }
+#getting-started summary { font-weight: 650; color: #8ee4bc; cursor: pointer; }
+#getting-started ol, #getting-started ul { padding-inline-start: 1.4rem; }
+#getting-started ol > li { margin-bottom: .65rem; }
+#getting-started a { color: #8ee4bc; }
 h1 { font-size: clamp(2rem, 6vw, 3rem); line-height: 1.1; margin: 0; }
 h1 small { color: #8ee4bc; font-size: .48em; margin-left: .25em; }
 h2 { font-size: 1.25rem; margin: 1.5rem 0 .8rem; }
 p { margin: .5rem 0 1rem; color: #b9c6d4; }
 label { font-weight: 600; }
-input[type="url"], input[readonly] {
+input[type="url"], input[readonly], select {
   display: block;
   width: 100%;
   min-width: 0;

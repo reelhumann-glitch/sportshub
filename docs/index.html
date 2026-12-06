@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Set up Sport-O-Hub with your own sports addons and Cloudflare account.">
-  <title>Sport-O-Hub Setup</title>
+  <meta name="description" content="Set up SportsHub with your own sports addons and Cloudflare account.">
+  <title>SportsHub Setup</title>
   <link rel="stylesheet" href="wizard.css?v=worker-address">
-  <script type="module" src="wizard.js?v=setup-steps"></script>
+  <script type="module" src="wizard.js?v=0.4.3"></script>
 </head>
 <body>
   <main>
@@ -14,9 +14,9 @@
       <a class="brand" href="./">Sports<span>Hub</span></a>
       <a href="https://github.com/reelhumann-glitch/sportshub">GitHub ↗</a>
     </header>
-    <h1>Set up Sport-O-Hub</h1>
-    <p>Cloudflare runs your copy of Sport-O-Hub and gives it a link you can add to Nuvio.</p>
-    <p>Already installed? <a href="./update.html">Update Sport-O-Hub</a>.</p>
+    <h1>Set up SportsHub</h1>
+    <p>Cloudflare runs your copy of SportsHub and gives it a link you can add to Nuvio.</p>
+    <p>Already installed? <a href="./update.html">Update SportsHub</a>.</p>
     <nav aria-label="Setup progress">
       <ol id="progress">
         <li aria-current="step">1. Create accounts</li><li>2. Copy AIOStreams link</li><li>3. Set up Cloudflare</li><li>4. Add to Nuvio</li>
@@ -26,7 +26,7 @@
       <section data-step="0" aria-labelledby="accounts-title">
         <h2 id="accounts-title" tabindex="-1">Create your setup accounts</h2>
         <ol class="steps">
-          <li><strong>Create a separate Google account just for Sport-O-Hub.</strong> Open <a href="https://accounts.google.com/signup" target="_blank" rel="noopener noreferrer">Google account sign-up</a> and follow the prompts. Keep access to this account so you can sign back in to GitHub to manage or update your Worker later.</li>
+          <li><strong>Create a separate Google account just for SportsHub.</strong> Open <a href="https://accounts.google.com/signup" target="_blank" rel="noopener noreferrer">Google account sign-up</a> and follow the prompts. Keep access to this account so you can sign back in to GitHub to manage or update your Worker later.</li>
           <li><strong>Create your GitHub account.</strong> Open <a href="https://github.com/signup" target="_blank" rel="noopener noreferrer">GitHub sign-up</a>, select <strong>Continue with Google</strong>, and choose the Google account you just created. Finish GitHub's sign-up prompts and stay signed in for Cloudflare setup.</li>
         </ol>
       </section>
@@ -34,7 +34,7 @@
         <h2 id="sources-title" tabindex="-1">Copy your AIOStreams manifest link</h2>
         <p>Save your sports configuration in AIOStreams and copy its <strong>manifest URL</strong>. Keep it handy. You’ll paste it into Cloudflare in step 3.</p>
         <fieldset class="choices">
-          <legend>Need the Sport-O-Hub AIOStreams template?</legend>
+          <legend>Need the SportsHub AIOStreams template?</legend>
           <label><input type="radio" name="source" value="existing" checked> I have my AIOStreams sports configuration</label>
           <label><input type="radio" name="source" value="setup"> Show me the template and supported add-ons</label>
         </fieldset>
@@ -83,7 +83,7 @@
           <label><input type="radio" name="language" value="english"> English only</label>
           <label><input type="radio" name="language" value="selected"> Selected languages</label>
           <label><input type="radio" name="language" value="any"> Any language</label>
-          <small>English only hides streams with an unknown language. English preferred keeps those streams and other languages while favoring English. Sport-O-Hub lists verified feeds first.</small>
+          <small>English only hides streams with an unknown language. English preferred keeps those streams and other languages while favoring English. SportsHub lists verified feeds first.</small>
           </fieldset>
           <fieldset id="language-options" hidden>
           <legend>Select one or more languages</legend>
@@ -97,20 +97,26 @@
           <button class="secondary" type="button" data-copy="language">Copy language value</button>
           </div>
         </details>
+        <div class="copy-box">
+          <label for="time-zone">Time zone</label>
+      <select id="time-zone" aria-describedby="time-zone-help"><option value="America/New_York">America/New York (default)</option></select>
+          <button class="secondary" type="button" data-copy="timezone">Copy time zone value</button>
+        </div>
+        <p id="time-zone-help">For a zone other than New York, add <code>SPORTHUB_TIME_ZONE</code> as a text setting in Cloudflare under <strong>Settings → Variables and Secrets</strong>. Paste the selected value, then save and deploy. This sets kickoff times and Upcoming Today for your Worker.</p>
         <p id="custom-deploy" hidden>After your copy is online, open it in Cloudflare and go to <strong>Settings → Variables and Secrets</strong>. Add <code>SPORTHUB_CATALOGS</code> as a <strong>Text</strong> setting, paste the value below, then save and deploy.</p>
         <div id="catalog-value-wrap" class="copy-box" hidden>
           <label for="catalog-value">Catalog settings for Cloudflare</label>
           <input id="catalog-value" readonly>
           <button class="secondary" type="button" data-copy="catalogs">Copy catalog settings</button>
         </div>
-        <h3>Put your copy of Sport-O-Hub online</h3>
+        <h3>Put your copy of SportsHub online</h3>
         <p>Cloudflare calls your hosted copy a <strong>Worker</strong>. You can use Cloudflare’s free plan and the web address it gives you.</p>
         <a id="open-cloudflare" class="primary cta" href="https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2Freelhumann-glitch%2Fsportshub" target="_blank" rel="noopener noreferrer">Open Cloudflare setup ↗</a>
         <ol class="steps">
-          <li><strong>Sign in or create a free Cloudflare account.</strong> When Cloudflare asks you to connect GitHub, choose the GitHub account you created in step 1 and authorize Cloudflare. This lets Cloudflare copy the Sport-O-Hub code and set it up for you.</li>
-          <li><strong>Name your copy.</strong> In the <strong>Worker name</strong> box, keep the suggested name if it’s available. If Cloudflare asks for a different name, try <code>my-sportshub</code>. This name becomes the first part of your Sport-O-Hub web address.</li>
+          <li><strong>Sign in or create a free Cloudflare account.</strong> When Cloudflare asks you to connect GitHub, choose the GitHub account you created in step 1 and authorize Cloudflare. This lets Cloudflare copy the SportsHub code and set it up for you.</li>
+          <li><strong>Name your copy.</strong> In the <strong>Worker name</strong> box, keep the suggested name if it’s available. If Cloudflare asks for a different name, try <code>my-sportshub</code>. This name becomes the first part of your SportsHub web address.</li>
           <li><strong>Connect AIOStreams.</strong> Paste the manifest URL from step 2 into <code>AIOSTREAMS_MANIFEST_URL</code>. Select <strong>Deploy</strong> to put your copy online. If the field doesn’t appear, follow the instructions below once the copy is online.</li>
-          <li><strong>Copy your new Sport-O-Hub address.</strong> Once deployment succeeds, scroll to the bottom of the Cloudflare deployment log. Find the URL that starts with your Worker name and ends in <code>.workers.dev</code>. It will look like <mark class="worker-address-example"><code>https://my-sportshub.example.workers.dev</code></mark>. Copy your full URL, return here, and select <strong>Continue to Nuvio</strong>.</li>
+          <li><strong>Copy your new SportsHub address.</strong> Once deployment succeeds, scroll to the bottom of the Cloudflare deployment log. Find the URL that starts with your Worker name and ends in <code>.workers.dev</code>. It will look like <mark class="worker-address-example"><code>https://my-sportshub.example.workers.dev</code></mark>. Copy your full URL, return here, and select <strong>Continue to Nuvio</strong>.</li>
         </ol>
         <details>
           <summary>I didn’t see a box for my AIOStreams link</summary>
@@ -119,13 +125,13 @@
       </section>
       <section data-step="3" aria-labelledby="install-title" hidden>
         <h2 id="install-title" tabindex="-1">Install in Nuvio</h2>
-        <p>Paste the new Sport-O-Hub address you copied from Cloudflare. This is the address ending in <code>.workers.dev</code>. The wizard adds <code>/manifest.json</code> and gives you the link to install.</p>
+        <p>Paste the new SportsHub address you copied from Cloudflare. This is the address ending in <code>.workers.dev</code>. The wizard adds <code>/manifest.json</code> and gives you the link to install.</p>
         <details>
-          <summary>Where do I find my Sport-O-Hub address?</summary>
-          <p>In Cloudflare, open <strong>Workers &amp; Pages</strong> and select your Sport-O-Hub Worker. On its <strong>Overview</strong> page, select <strong>Visit</strong> in the top-right corner. Copy the full <code>https://</code> address ending in <code>.workers.dev</code> from the browser address bar.</p>
+          <summary>Where do I find my SportsHub address?</summary>
+          <p>In Cloudflare, open <strong>Workers &amp; Pages</strong> and select your SportsHub Worker. On its <strong>Overview</strong> page, select <strong>Visit</strong> in the top-right corner. Copy the full <code>https://</code> address ending in <code>.workers.dev</code> from the browser address bar.</p>
         </details>
         <div class="copy-box">
-          <label for="worker-url">Your Sport-O-Hub address from Cloudflare</label>
+          <label for="worker-url">Your SportsHub address from Cloudflare</label>
           <input id="worker-url" type="url" placeholder="https://sportshub-addon.example.workers.dev" autocomplete="off">
           <button class="secondary" type="button" data-copy="manifest">Copy install link</button>
           <output id="manifest-preview" for="worker-url"></output>
