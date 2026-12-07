@@ -21,6 +21,7 @@ test('hosted profiles isolate credentials and keep the same install URL through 
   database.exec(readFileSync(new URL('../hosted/migrations/0002_stream_languages.sql', import.meta.url), 'utf8'));
   database.exec(readFileSync(new URL('../hosted/migrations/0003_first_catalog_at.sql', import.meta.url), 'utf8'));
   database.exec(readFileSync(new URL('../hosted/migrations/0004_time_zone.sql', import.meta.url), 'utf8'));
+  database.exec(readFileSync(new URL('../hosted/migrations/0005_clock_format.sql', import.meta.url), 'utf8'));
   const pending = [];
   const context = { waitUntil: task => pending.push(task) };
   const env = {
@@ -84,6 +85,7 @@ test('hosted profiles isolate credentials and keep the same install URL through 
     const second = await create('https://aio-two.example.org/private-two/manifest.json', ['league_nhl'], 'any');
     assert.notEqual(first.installUrl, second.installUrl);
     assert.equal(first.timeZone, 'America/New_York');
+    assert.equal(first.clockFormat, '12');
     const firstCatalog = first.installUrl.replace('/manifest.json', '/catalog/tv/live_now.json');
     assert.equal((await send(first.installUrl)).status, 200);
     assert.equal((await send(firstCatalog.replace('live_now', 'missing'))).status, 404);
@@ -133,11 +135,12 @@ test('hosted profiles isolate credentials and keep the same install URL through 
     assert.deepEqual((await (await send('/api/profile', { token: management })).json()).catalogs, ['sport_winter']);
     assert.deepEqual((await (await send(first.installUrl)).json()).catalogs.map(row => row.id), ['sport_winter']);
     const update = await send('/api/profile', { method: 'PUT', token: management,
-      body: { catalogs: ['league_nfl', 'sport_darts'], streamLanguages: 'es,unknown', timeZone: 'Asia/Riyadh' } });
+      body: { catalogs: ['league_nfl', 'sport_darts'], streamLanguages: 'es,unknown', timeZone: 'Asia/Riyadh', clockFormat: '24' } });
     const edited = await update.json();
     assert.equal(edited.installUrl, first.installUrl);
     assert.equal(edited.streamLanguages, 'es,unknown');
     assert.equal(edited.timeZone, 'Asia/Riyadh');
+    assert.equal(edited.clockFormat, '24');
     assert.deepEqual(await urls(asset), ['spanish.mp4', 'dual.mp4', 'unknown.mp4']);
     await send('/api/profile', { method: 'PUT', token: management,
       body: { catalogs: ['league_nfl', 'sport_darts'], streamLanguages: 'english' } });

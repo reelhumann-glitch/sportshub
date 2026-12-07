@@ -943,9 +943,9 @@ async function liveCatalogEvents(schedule, env, availableCatalogs, cacheOptions,
 
 function manifest(env = {}, rows = enabledCatalogs(env.SPORTHUB_CATALOGS)) {
   return {
-    id: 'community.sportshub.live', version: '0.4.3', name: env.SPORTHUB_HOSTED ? 'Sport-O-Hub' : 'SportsHub',
+    id: 'community.sportshub.live', version: '0.4.4', name: env.SPORTHUB_HOSTED ? 'Sport-O-Hub' : 'SportsHub',
     description: 'Live sports and today’s upcoming games, with configurable stream languages.',
-    resources: ['catalog', 'meta', 'stream'], types: ['tv'], idPrefixes: ['sh_'],
+    resources: ['catalog', 'meta', 'stream'], types: ['tv', 'series'], idPrefixes: ['sh_'],
     catalogs: rows.map(({ id, name, extra }) => ({ type: 'tv', id, name, extra })),
     behaviorHints: { configurable: false, configurationRequired: false }
   };
@@ -1038,13 +1038,18 @@ export default {
       const metas = events.map(event => metaOf(event, publicBase || url.origin, artworkExtension));
       return json({ metas, cacheMaxAge: 15, staleRevalidate: 10, staleError: 30 }, 200, { 'cache-control': 'public, max-age=15' });
     }
-    const metaMatch = url.pathname.match(/^\/meta\/tv\/(sh_[^/]+)\.json$/);
+    const metaMatch = url.pathname.match(/^\/meta\/(tv|series)\/(sh_[^/]+)\.json$/);
     if (metaMatch) {
-      const payload = parseId(decodeURIComponent(metaMatch[1])); if (!payload) return json({ meta: null }, 400);
+      const payload = parseId(decodeURIComponent(metaMatch[2])); if (!payload) return json({ meta: null }, 400);
       const fallback = { ...payload, sourceIds: arr(payload.sources), name: payload.name || 'Sports event', competition: payload.competition || '', sport: payload.sport || 'other' };
-      return json({ meta: metaOf(fallback, publicBase || url.origin, artworkExtension), cacheMaxAge: 5 });
+      const meta = metaOf(fallback, publicBase || url.origin, artworkExtension);
+      if (metaMatch[1] === 'series') {
+        meta.type = 'series';
+        meta.videos = [{ id: meta.id, title: meta.name, season: 1, episode: 1 }];
+      }
+      return json({ meta, cacheMaxAge: 5 });
     }
-    const streamMatch = url.pathname.match(/^\/stream\/tv\/(sh_[^/]+)\.json$/);
+    const streamMatch = url.pathname.match(/^\/stream\/(?:tv|series)\/(sh_[^/]+)\.json$/);
     if (streamMatch) {
       const payload = parseId(decodeURIComponent(streamMatch[1])); if (!payload) return json({ streams: [] }, 400);
       const sources = [...arr(payload.sources)];

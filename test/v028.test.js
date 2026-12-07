@@ -1192,3 +1192,33 @@ test('external media links become playable but pages and notices remain excluded
   assert.equal(diagnostics[0].usable, 1);
   assert.doesNotMatch(JSON.stringify(diagnostics), /signature|username|password/);
 });
+
+test('TV and launcher series links resolve the same sports event and streams', async () => {
+  const install = manifest();
+  assert.deepEqual(install.types, ['tv', 'series']);
+  assert.ok(install.catalogs.every(row => row.type === 'tv'));
+  const event = makeId({ name: 'Toronto vs Tampa Bay', teamA: 'Toronto', teamB: 'Tampa Bay', sport: 'hockey', competition: 'NHL',
+    sourceIds: [{ provider: 'NUVIO', id: 'match', viaAio: true }] });
+  const requests = [];
+  const env = {
+    AIOSTREAMS_MANIFEST_URL: 'https://aio.test/manifest.json',
+    FETCH_AIOSTREAMS: async input => {
+      const { pathname } = new URL(input);
+      if (pathname.endsWith('/manifest.json')) return Response.json({ catalogs: [] });
+      requests.push(pathname);
+      return Response.json({ streams: [{ name: 'English', url: 'https://video.test/match.mp4' }] });
+    }
+  };
+  const get = path => worker.fetch(new Request('https://worker.test' + path), env);
+  const tv = (await (await get('/meta/tv/' + event + '.json')).json()).meta;
+  const series = (await (await get('/meta/series/' + event + '.json')).json()).meta;
+  assert.deepEqual(series, { ...tv, type: 'series', videos: [{ id: event, title: tv.name, season: 1, episode: 1 }] });
+  assert.equal(series.behaviorHints.defaultVideoId, event);
+  const tvStreams = await (await get('/stream/tv/' + event + '.json')).json();
+  const seriesStreams = await (await get('/stream/series/' + series.videos[0].id + '.json')).json();
+  assert.equal(tvStreams.streams.length, 1);
+  assert.deepEqual(seriesStreams, tvStreams);
+  assert.deepEqual(requests, ['/stream/tv/match.json', '/stream/tv/match.json']);
+  assert.equal((await get('/meta/series/tt123.json')).status, 404);
+  assert.equal((await get('/stream/movie/' + event + '.json')).status, 404);
+});

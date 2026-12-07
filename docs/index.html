@@ -6,7 +6,7 @@
   <meta name="description" content="Set up SportsHub with your own sports addons and Cloudflare account.">
   <title>SportsHub Setup</title>
   <link rel="stylesheet" href="wizard.css?v=worker-address">
-  <script type="module" src="wizard.js?v=0.4.3"></script>
+  <script type="module" src="wizard.js?v=clock-format"></script>
 </head>
 <body>
   <main>
@@ -103,6 +103,15 @@
           <button class="secondary" type="button" data-copy="timezone">Copy time zone value</button>
         </div>
         <p id="time-zone-help">For a zone other than New York, add <code>SPORTHUB_TIME_ZONE</code> as a text setting in Cloudflare under <strong>Settings → Variables and Secrets</strong>. Paste the selected value, then save and deploy. This sets kickoff times and Upcoming Today for your Worker.</p>
+        <div class="copy-box">
+          <label for="clock-format">Clock format</label>
+          <select id="clock-format">
+            <option value="12">12-hour (7:30 p.m.)</option>
+            <option value="24">24-hour (19:30)</option>
+          </select>
+          <button class="secondary" type="button" data-copy="clock-format">Copy clock format value</button>
+        </div>
+        <p>To use a 24-hour clock, add <code>SPORTHUB_CLOCK_FORMAT</code> as a text setting in Cloudflare and set it to <code>24</code>. The default is <code>12</code>.</p>
         <p id="custom-deploy" hidden>After your copy is online, open it in Cloudflare and go to <strong>Settings → Variables and Secrets</strong>. Add <code>SPORTHUB_CATALOGS</code> as a <strong>Text</strong> setting, paste the value below, then save and deploy.</p>
         <div id="catalog-value-wrap" class="copy-box" hidden>
           <label for="catalog-value">Catalog settings for Cloudflare</label>

@@ -28,7 +28,7 @@ const localDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: defaultTimeZone, year: 'numeric', month: '2-digit', day: '2-digit'
 });
 const localTime = new Intl.DateTimeFormat('en-CA', {
-  timeZone: defaultTimeZone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+  timeZone: defaultTimeZone, hour: 'numeric', minute: '2-digit', hourCycle: 'h12', timeZoneName: 'short'
 });
 
 function fixtureFrom(row) {
@@ -342,8 +342,10 @@ export async function loadFixtures(env, fetchJson, {
   const dateFormatter = timeZone === defaultTimeZone ? localDate : new Intl.DateTimeFormat('en-CA', {
     timeZone, year: 'numeric', month: '2-digit', day: '2-digit'
   });
-  const timeFormatter = timeZone === defaultTimeZone ? localTime : new Intl.DateTimeFormat('en-CA', {
-    timeZone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+  const use24HourClock = env.SPORTHUB_CLOCK_FORMAT === '24';
+  const timeFormatter = timeZone === defaultTimeZone && !use24HourClock ? localTime : new Intl.DateTimeFormat('en-CA', {
+    timeZone, hour: use24HourClock ? '2-digit' : 'numeric', minute: '2-digit',
+    hourCycle: use24HourClock ? 'h23' : 'h12', timeZoneName: 'short'
   });
   const date = dateFormatter.format(now);
   const midnight = Date.parse(date + 'T00:00:00Z');

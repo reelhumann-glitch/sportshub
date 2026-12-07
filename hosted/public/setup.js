@@ -9,6 +9,7 @@ function addTimeZone(zone) {
 }
 for (const zone of ['UTC', ...availableZones]) addTimeZone(zone);
 
+const clockFormatPicker = document.querySelector('#clock-format');
 const form = document.querySelector('#profile');
 const rowList = document.querySelector('#catalogs');
 const manifest = document.querySelector('#manifest');
@@ -115,7 +116,7 @@ form.addEventListener('submit', async event => {
   announce(manageToken ? 'Saving your profile…' : 'Checking your AIOStreams link…');
   try {
     const profile = await api('/api/profile', manageToken ? 'PUT' : 'POST', {
-      manifestUrl: manifest.value.trim(), catalogs, streamLanguages, timeZone: timeZonePicker.value
+      manifestUrl: manifest.value.trim(), catalogs, streamLanguages, timeZone: timeZonePicker.value, clockFormat: clockFormatPicker.value
     });
     if (profile.manageUrl) {
       const hash = new URL(profile.manageUrl).hash;
@@ -177,6 +178,7 @@ try {
     renderLanguages(languages, profile.streamLanguages || 'preferred');
     addTimeZone(profile.timeZone || 'America/New_York');
     timeZonePicker.value = profile.timeZone || 'America/New_York';
+    clockFormatPicker.value = profile.clockFormat || '12';
   } else {
     renderRows(rows, new Set(['live_now', 'upcoming_today']));
     renderLanguages(languages, 'preferred');

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sport-O-Hub Hosted Beta</title>
   <link rel="stylesheet" href="/setup.css">
-  <script type="module" src="/setup.js"></script>
+  <script type="module" src="/setup.js?v=clock-format"></script>
 </head>
 <body>
   <main>
@@ -43,6 +43,11 @@
       <label for="time-zone">Time zone</label>
       <select id="time-zone" aria-describedby="time-zone-help"><option value="America/New_York">America/New York (default)</option></select>
       <p id="time-zone-help">Sets kickoff times and which games appear in Upcoming Today.</p>
+      <label for="clock-format">Clock format</label>
+      <select id="clock-format">
+        <option value="12">12-hour (7:30 p.m.)</option>
+        <option value="24">24-hour (19:30)</option>
+      </select>
       <h2>Catalogs</h2>
       <div id="catalogs"></div>
       <h2 id="languages-title">Stream languages</h2>

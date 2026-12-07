@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.4 (hosted beta)
+
+- Choose a 12-hour or 24-hour clock alongside the time zone. Existing settings keep the 12-hour format.
+- Accept both TV and series event links for Android TV launchers. Existing TV catalogs keep their catalog type, and either event route uses the same stream lookup.
+- Includes the Live Now CPU optimization previously published as a v0.4.3 maintenance build.
+
 ## 0.4.3
 
 The v0.4.3 maintenance build on the main branch reduces Live Now CPU usage by narrowing fixture comparisons and reusing cached provider results before preparing matching data.

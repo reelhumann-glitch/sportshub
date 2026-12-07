@@ -147,6 +147,7 @@ document.querySelector('.panel').addEventListener('change', () => {
 $('#worker-url').addEventListener('input', () => { $('#manifest-preview').textContent = manifestLink(); });
 $('[data-copy=template]').addEventListener('click', () => copy(templateUrl, 'Template URL copied.'));
 $('[data-copy=catalogs]').addEventListener('click', () => copy($('#catalog-value').value, 'Catalog value copied.'));
+$('[data-copy=clock-format]').addEventListener('click', () => copy($('#clock-format').value, 'Clock format copied.'));
 $('[data-copy=timezone]').addEventListener('click', () => copy(timeZonePicker.value, 'Time zone copied.'));
 $('[data-copy=language]').addEventListener('click', () => copy($('#language-value').value, 'Language setting copied.'));
 $('[data-copy=manifest]').addEventListener('click', () => copy(manifestLink(), 'Install link copied.'));

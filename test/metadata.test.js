@@ -212,5 +212,9 @@ test('viewer time zone changes the calendar day and kickoff time, and Saudi fixt
   }, fetchJson, { now });
   assert.equal(riyadh.isUpcoming(fixture), true);
   assert.match(riyadh.formatTime(fixture.start), /8:30/);
+  const military = await loadFixtures({ SPORTHUB_TIME_ZONE: 'Asia/Riyadh', SPORTHUB_CLOCK_FORMAT: '24' }, fetchJson, { now });
+  assert.equal(military.isUpcoming(fixture), true);
+  assert.match(military.formatTime(Date.parse('2026-12-07T16:30:00Z')), /^19:30/);
+  assert.match(military.formatTime(Date.parse('2026-12-07T21:00:00Z')), /^00:00/);
   assert.ok(seen.some(url => url.includes('/ksa.1/')));
 });
