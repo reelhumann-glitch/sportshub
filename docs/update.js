@@ -36,11 +36,15 @@ async function latestRelease() {
       credentials: 'omit', signal: AbortSignal.timeout(3500)
     });
     if (response.ok) {
-      const { tag_name: tag } = await response.json();
-      if (parts(tag)) return { version: tag.replace(/^v/, ''), zip: `${repo}/archive/refs/tags/${tag}.zip` };
+      const release = await response.json();
+      const tag = release.tag_name;
+      if (parts(tag)) {
+        const bundle = release.assets?.find(asset => asset.name === `SportsHub-${tag}.zip`);
+        return { version: tag.replace(/^v/, ''), zip: bundle?.browser_download_url || `${repo}/archive/refs/tags/${tag}.zip` };
+      }
     }
   } catch { /* The known release remains available if the API is offline. */ }
-  return { version: currentRelease, zip: `${repo}/archive/refs/tags/v${currentRelease}.zip`, fallback: true };
+  return { version: currentRelease, zip: `${repo}/releases/download/v${currentRelease}/SportsHub-v${currentRelease}.zip`, fallback: true };
 }
 
 form.addEventListener('submit', async event => {

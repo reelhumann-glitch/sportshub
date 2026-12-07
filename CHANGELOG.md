@@ -2,6 +2,8 @@
 
 ## 0.4.3
 
+The v0.4.3 maintenance build on the main branch reduces Live Now CPU usage by narrowing fixture comparisons and reusing cached provider results before preparing matching data.
+
 - Add a time zone picker to the hosted Sport-O-Hub setup and the self-hosted SportsHub wizard. Kickoff times and Upcoming Today use the selected zone, including daylight saving time. Existing installs default to America/New_York.
 - Add Arabian Soccer Leagues as an optional soccer catalog, with a Saudi Pro League scoreboard feed and recognition for supported regional competitions when schedule or add-on data is available.
 - Cache rendered PNG artwork across repeated requests, with separate entries for live and scheduled cards. The personal trial measured 0–1 ms of CPU on cache hits.

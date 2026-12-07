@@ -507,7 +507,7 @@ async function checkAddOnCards(events, known, env, previous, now, liveScoreboard
 
 const pendingLiveRefreshes = new Map();
 
-async function discoveredLiveEvents(env, { cache, origin, waitUntil }, scheduleCached, known, liveScoreboard, coldSchedule) {
+async function discoveredLiveEvents(env, { cache, origin, waitUntil }, scheduleCached, knownFixtures, liveScoreboard, coldSchedule) {
   if (!cache || !(env.AIOSTREAMS_MANIFEST_URL || env.NUVIO_MANIFEST_URL || env.CNC_MANIFEST_URL)) return [];
   const checkAllAddOnCards = Boolean(liveScoreboard) || env.SPORTHUB_CHECK_LIVE_ADDON_STREAMS === 'true';
   const settings = JSON.stringify([env.AIOSTREAMS_MANIFEST_URL, env.NUVIO_MANIFEST_URL, env.CNC_MANIFEST_URL,
@@ -528,7 +528,7 @@ async function discoveredLiveEvents(env, { cache, origin, waitUntil }, scheduleC
       const quick = env.SPORTHUB_FAST_RESPONSES === 'true' && Boolean(liveScoreboard) && (!previous || coldSchedule);
       const discoveryEnv = quick ? { ...env, SPORTHUB_CATALOG_TIMEOUT_MS: 3000 } : env;
       const discovered = await discoverLiveEvents(discoveryEnv, checkAllAddOnCards, Boolean(liveScoreboard));
-      const snapshot = checkAllAddOnCards ? await checkAddOnCards(discovered, known, env, previous, now, liveScoreboard, quick)
+      const snapshot = checkAllAddOnCards ? await checkAddOnCards(discovered, knownFixtures(), env, previous, now, liveScoreboard, quick)
         : { events: discovered };
       await cache.put(key, Response.json({ ...snapshot, refreshedAt: now }, {
         headers: { 'cache-control': 'public, max-age=180' }
@@ -653,22 +653,31 @@ function scheduledEvents({ fixtures, isUpcoming, formatTime }, catalog, env, ava
   const lowerSoccerEnabled = availableCatalogs.some(row => row.group === 'lower_soccer');
   const arabianSoccerEnabled = availableCatalogs.some(row => row.group === 'arabian_soccer');
   const candidates = fixtures.filter(fixture => fixture.provider !== 'whatson' || isUpcoming(fixture)).map(fixtureEvent)
-    .map(event => ({ ...event, timeLabel: formatTime(event.start) }))
     .filter(event => matchesCatalog(event, catalog) && eligibleEvent(event.sport, event, null, event.competition)
       && (!isLowerSoccer(event) || lowerSoccerEnabled) && (!isArabianSoccer(event) || arabianSoccerEnabled)
       && (!['winter', 'extreme'].includes(event.sport) || enabled.has(event.sport))
       && (env.SPORTHUB_HIDE_COLLEGE_GAMES !== 'true' || !collegeGame(event)))
     .sort((a, b) => priority.indexOf(a.provider) - priority.indexOf(b.provider) || a.start - b.start);
   const events = [];
+  const bySport = new Map();
   for (const event of candidates) {
-    const match = events.find(previous => sameFixture(previous, event)
-      && (Math.abs(previous.start - event.start) < 20 * 60000
-        || (event.sport === 'mma' && event.provider === 'whatson' && previous.provider === 'whatson')));
+    let sportEvents = bySport.get(event.sport);
+    if (!sportEvents) {
+      sportEvents = [];
+      bySport.set(event.sport, sportEvents);
+    }
+    const match = sportEvents.find(previous => (
+      Math.abs(previous.start - event.start) < 20 * 60000
+      || (event.sport === 'mma' && event.provider === 'whatson' && previous.provider === 'whatson')
+    ) && sameFixture(previous, event));
     if (match) {
       mergeBadges(match, event);
       if (!match.status) match.status = event.status;
     }
-    else events.push(event);
+    else {
+      sportEvents.push(event);
+      events.push(event);
+    }
   }
   const liveOnly = catalog.id === 'live_now';
   const upcomingOnly = catalog.id === 'upcoming_today';
@@ -676,12 +685,16 @@ function scheduledEvents({ fixtures, isUpcoming, formatTime }, catalog, env, ava
     .filter(event => (!upcomingOnly && isLiveFixture(event) && event.start <= now)
       || (liveOnly && isAwaitingLiveStatus(event, now))
       || (!liveOnly && !isLiveFixture(event) && isUpcoming(event)))
-    .map(event => ({
-      ...event, upcoming: !isLiveFixture(event), sourceIds: [],
-      description: isLiveFixture(event)
-        ? cleanEventDescription(event.sport, event.competition, event.teamA, event.teamB)
-        : [`Starts: ${event.timeLabel}`, event.competition, event.name].filter(Boolean).join('\n')
-    }));
+    .map(event => {
+      const upcoming = !isLiveFixture(event);
+      const timeLabel = formatTime(event.start);
+      return {
+        ...event, timeLabel, upcoming, sourceIds: [],
+        description: upcoming
+          ? [`Starts: ${timeLabel}`, event.competition, event.name].filter(Boolean).join('\n')
+          : cleanEventDescription(event.sport, event.competition, event.teamA, event.teamB)
+      };
+    });
 }
 function findFixture(event, fixtures, allowUnclassified = false) {
   const matches = fixtures.filter(fixture => sameFixture(
@@ -886,11 +899,12 @@ async function fetchStreams(sourceIds, env, diagnostics, timeout = 12000, preloa
 async function liveCatalogEvents(schedule, env, availableCatalogs, cacheOptions, now) {
   const live = scheduledEvents(schedule, { id: 'live_now' }, env, availableCatalogs, now)
     .filter(event => event.sport !== 'other');
-  const known = schedule.fixtures.map(fixtureEvent);
+  let known;
+  const knownFixtures = () => known ??= schedule.fixtures.map(fixtureEvent);
   const checkScoreboard = env.SPORTHUB_CHECK_SCOREBOARD_STREAMS === 'true';
   const coldSchedule = env.SPORTHUB_FAST_RESPONSES === 'true' && schedule.partial && !schedule.cached;
   const discovered = (await discoveredLiveEvents(env, cacheOptions, schedule.cached && !schedule.refreshing,
-    known, checkScoreboard ? live : undefined, coldSchedule))
+    knownFixtures, checkScoreboard ? live : undefined, coldSchedule))
     .filter(event => !isLeagueChannel(event.name, event.teamB));
   const enabled = new Set(availableCatalogs.map(row => row.sport));
   const lowerSoccerEnabled = availableCatalogs.some(row => row.group === 'lower_soccer');
@@ -906,7 +920,9 @@ async function liveCatalogEvents(schedule, env, availableCatalogs, cacheOptions,
         && (!isLowerSoccer(event) || lowerSoccerEnabled) && (!isArabianSoccer(event) || arabianSoccerEnabled) ? [event] : [];
     });
   }
-  const collegeFootball = known.filter(fixture => fixture.sport === 'football' && fixture.competition === 'NCAA Football');
+  if (!discovered.length) return live;
+  const fixtures = knownFixtures();
+  const collegeFootball = fixtures.filter(fixture => fixture.sport === 'football' && fixture.competition === 'NCAA Football');
   const supplements = [];
   for (const event of discovered) {
     const fixture = findFixture(event, collegeFootball);
@@ -918,7 +934,7 @@ async function liveCatalogEvents(schedule, env, availableCatalogs, cacheOptions,
     if ((env.SPORTHUB_HIDE_COLLEGE_GAMES !== 'true' || !event.college)
         && (!['winter', 'extreme'].includes(event.sport) || enabled.has(event.sport))
         && (!isLowerSoccer(event) || lowerSoccerEnabled) && (!isArabianSoccer(event) || arabianSoccerEnabled)
-        && (event.sport === 'other' || !known.some(candidate => sameFixture(event, candidate)))) {
+        && (event.sport === 'other' || !fixtures.some(candidate => sameFixture(event, candidate)))) {
       supplements.push(event);
     }
   }
