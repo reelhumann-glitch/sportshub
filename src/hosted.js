@@ -263,7 +263,7 @@ async function artworkCacheKey(url, path) {
     badgeA, badgeB, fallbackBadgeA, fallbackBadgeB, Boolean(event.upcoming),
     event.upcoming ? event.timeLabel : null
   ]));
-  return new URL('/_artwork-cache/png-v1/' + key, url.origin).href;
+  return new URL((match[1] === 'background' ? '/_artwork-cache/background-v2/' : '/_artwork-cache/png-v1/') + key, url.origin).href;
 }
 
 export function hostedWorker(addon, networkFetch = (...args) => fetch(...args)) {

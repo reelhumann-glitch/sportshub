@@ -300,7 +300,7 @@ test('the optional sports have dedicated rows and scoreboard artwork and stay ou
     const poster = await (await get(metas[0].poster)).text();
     assert.ok(poster.includes('>' + label.toUpperCase() + '</text>'));
     const background = await (await get(metas[0].background)).text();
-    assert.ok(background.includes('translate(416 132)'));
+    assert.ok(background.includes('translate(942 243)'));
   }
   assert.equal(eventFrom(live('Bowling Green vs Toledo', 'American Football', 'League: NCAA Football'), 'NUVIO').sport, 'football');
   assert.equal(eventFrom(live('Boxing Day: Arsenal vs Chelsea', 'Soccer', 'League: Premier League'), 'NUVIO').sport, 'soccer');
@@ -534,9 +534,12 @@ test('Upcoming Today includes tomorrow UTC games that start tonight in Toronto',
   assert.equal((svg.match(/<image /g) || []).length, 2);
   assert.notEqual(event.background, event.poster);
   const background = await (await worker.fetch(new Request(event.background), {})).text();
-  assert.match(background, /viewBox="0 0 960 540"/);
-  assert.match(background, /base64,bGVhZ3Vl/);
-  assert.equal((background.match(/<image /g) || []).length, 1);
+  assert.match(background, /viewBox="0 0 1280 720"/);
+  assert.match(background, /base64,aG9tZQ==/);
+  assert.match(background, /base64,YXdheQ==/);
+  assert.match(background, /cx="900"/);
+  assert.match(background, /cx="1120"/);
+  assert.equal((background.match(/<image /g) || []).length, 2);
   assert.doesNotMatch(background, /Boston Celtics|New York Knicks/);
   const { meta } = await (await worker.fetch(new Request(`https://x/meta/tv/${event.id}.json`), {})).json();
   assert.equal(meta.poster, event.poster);

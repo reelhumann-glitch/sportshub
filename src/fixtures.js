@@ -612,27 +612,52 @@ const LEAGUE_LOGOS = [
   [/^(?:fifa )?world cup(?: 20\d{2})?$/i, 'leaguelogos/soccer/500/4.png']
 ];
 
-export async function detailsBackground(event, sportName) {
+const BACKGROUND_STYLES = {
+  hockey: ['#396dc8', '#44a9df', '<path d="M845 -80v880m119-880v880m113-880v880"/><circle cx="1061" cy="360" r="254"/><circle cx="1061" cy="360" r="144"/><path d="M716 143h528a77 77 0 0 1 77 77v280a77 77 0 0 1-77 77H716"/>'],
+  basketball: ['#905ac6', '#2c986c', '<path d="M788 89h576v542H788zM944 89v542M1364 249h-202v222h202"/><circle cx="944" cy="360" r="119"/><path d="M1364 158a245 245 0 0 0 0 404M1162 270a90 90 0 0 0 0 180"/>'],
+  mma: ['#bf283d', '#e15e42', '<path d="M959 69h213l150 150v248l-150 150H959L809 467V219zM981 130h169l113 113v200l-113 113H981L868 443V243z"/><path opacity=".45" d="M824 431l430-306M857 476l441-312M895 525l447-320M938 568l441-312"/>']
+};
+
+export async function detailsBackground(event) {
   const competition = typeof event.competition === 'string' ? event.competition.trim() : '';
   const promotion = promotionArtwork(event);
-  const path = LEAGUE_LOGOS.find(([pattern]) => pattern.test(competition))?.[1];
-  const logo = promotion ? await badgeData(promotion[2], true)
-    : path ? await badgeData(`https://a.espncdn.com/i/${path}`) : '';
-  const label = (promotion?.[1] || competition || sportName).slice(0, 64);
-  const size = Math.min(46, Math.floor(326 / Math.max(1, label.length) * 1.5));
-  const theme = optionalSports.some(([id]) => id === event.sport) ? SCOREBOARD_THEMES[event.sport] : undefined;
-  const mark = theme && !logo
-    ? `<g transform="translate(416 132) scale(2)" fill="none" stroke="${theme[1]}" stroke-width="2.8"
-        stroke-linecap="round" stroke-linejoin="round">${theme[2]}</g>` : '';
-  const centerpiece = logo
-    ? `<circle cx="480" cy="270" r="105" fill="#f4f7fc"/>
-       <image href="${logo}" x="396" y="186" width="168" height="168"/>`
-    : `${mark}<text x="480" y="${mark ? 309 : 270}" dominant-baseline="middle" text-anchor="middle" font-family="Arial, sans-serif"
-         font-size="${Math.max(8, size)}" font-weight="700" fill="#f4f7fc">${xml(label)}</text>`;
-  return new Response(`<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
-    <rect width="960" height="540" fill="#101a2a"/>${centerpiece}</svg>`, { headers: {
+  const leagueLogo = LEAGUE_LOGOS.find(([pattern]) => pattern.test(competition))?.[1];
+  const theme = Object.hasOwn(SCOREBOARD_THEMES, event.sport) ? SCOREBOARD_THEMES[event.sport] : SCOREBOARD_THEMES.other;
+  const [first, second, motif] = Object.hasOwn(BACKGROUND_STYLES, event.sport)
+    ? BACKGROUND_STYLES[event.sport]
+    : [theme[1], '#294564', '<path d="M850 640l390-520m-289 520 390-520"/><circle cx="1050" cy="360" r="245"/>'];
+  const teamBadges = [[event.badgeA, event.fallbackBadgeA], [event.badgeB, event.fallbackBadgeB]];
+  const logos = !promotion && event.teamA && event.teamB ? await Promise.all(teamBadges.map(async ([badge, fallback]) =>
+    await badgeData(badge) || await badgeData(fallback)
+  )) : [];
+  const [home, away] = logos;
+  const single = home || away || (promotion ? await badgeData(promotion[2], true)
+    : leagueLogo ? await badgeData(`https://a.espncdn.com/i/${leagueLogo}`) : '');
+  const medallion = (logo, x, color) => `<circle cx="${x}" cy="358" r="96" fill="#edf3fb" fill-opacity=".97"/>
+    <circle cx="${x}" cy="358" r="100" fill="none" stroke="${color}" stroke-width="3"/>
+    <image href="${logo}" x="${x - 75}" y="283" width="150" height="150"/>`;
+  const artwork = home && away ? medallion(home, 900, first) + medallion(away, 1120, second)
+    : single && promotion ? `<path d="M931 292h250l32 33v66l-32 33H931l-32-33v-66z" fill="#f8edef" stroke="${first}" stroke-width="3"/>
+        <image href="${single}" x="944" y="316" width="224" height="83"/>`
+    : single ? medallion(single, 1050, first)
+    : `<g transform="translate(942 243) scale(3.4)" fill="none" stroke="${theme[1]}" opacity=".52"
+          stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">${theme[2]}</g>`;
+  const retryLogo = (promotion || leagueLogo) && !single
+    || (logos.length && teamBadges.some((badges, index) => badges.some(Boolean) && !logos[index]));
+  return new Response(`<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+    <defs>
+      <radialGradient id="first" cx="66%" cy="38%" r="48%"><stop stop-color="${first}" stop-opacity=".69"/><stop offset="1" stop-color="${first}" stop-opacity="0"/></radialGradient>
+      <radialGradient id="second" cx="100%" cy="68%" r="47%"><stop stop-color="${second}" stop-opacity=".65"/><stop offset="1" stop-color="${second}" stop-opacity="0"/></radialGradient>
+      <linearGradient id="shade"><stop stop-color="#070c15"/><stop offset=".37" stop-color="#080e19" stop-opacity=".98"/><stop offset=".68" stop-color="#080e19" stop-opacity=".22"/><stop offset="1" stop-color="#080e19" stop-opacity=".04"/></linearGradient>
+      <linearGradient id="edge" x2="0%" y2="100%"><stop stop-color="#080d17" stop-opacity=".23"/><stop offset=".58" stop-color="#080d17" stop-opacity="0"/><stop offset="1" stop-color="#080d17" stop-opacity=".54"/></linearGradient>
+    </defs>
+    <rect width="1280" height="720" fill="#101a2a"/><rect width="1280" height="720" fill="url(#first)"/><rect width="1280" height="720" fill="url(#second)"/>
+    <g fill="none" stroke="#e9f4ff" opacity=".13" stroke-width="3">${motif}</g>
+    <path d="M493 720L869 0h175L672 720z" fill="#e6f1ff" opacity=".035"/>
+    <rect width="1280" height="720" fill="url(#shade)"/><rect width="1280" height="720" fill="url(#edge)"/>${artwork}
+  </svg>`, { headers: {
     'content-type': 'image/svg+xml; charset=utf-8',
-    'cache-control': !logo && (path || promotion) ? 'public, max-age=60' : 'public, max-age=3600',
+    'cache-control': retryLogo ? 'public, max-age=60' : 'public, max-age=3600',
     'content-security-policy': "default-src 'none'; img-src data:"
   } });
 }

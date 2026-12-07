@@ -2,6 +2,8 @@
 
 ## 0.4.4
 
+- Redesign event-detail backgrounds with team or promotion logos on the right and space for Nuvio controls on the left. Catalog posters keep their existing layout.
+
 - Choose a 12-hour or 24-hour clock alongside the time zone. Existing settings keep the 12-hour format.
 - Accept both TV and series event links for Android TV launchers. Existing TV catalogs keep their catalog type, and either event route uses the same stream lookup.
 - Includes the Live Now CPU optimization previously published as a v0.4.3 maintenance build.

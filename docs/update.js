@@ -44,7 +44,7 @@ async function latestRelease() {
       }
     }
   } catch { /* The known release remains available if the API is offline. */ }
-  return { version: currentRelease, zip: `${repo}/archive/refs/tags/v${currentRelease}.zip`, fallback: true };
+  return { version: currentRelease, zip: `${repo}/releases/download/v${currentRelease}/SportsHub-v${currentRelease}.zip`, fallback: true };
 }
 
 form.addEventListener('submit', async event => {

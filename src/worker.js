@@ -28,7 +28,7 @@ export default {
       ]);
       const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
       const fingerprint = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
-      cacheKey = new URL('/_artwork-cache/png-v1/' + fingerprint, url.origin).href;
+      cacheKey = new URL((png[1] === 'background' ? '/_artwork-cache/background-v2/' : '/_artwork-cache/png-v1/') + fingerprint, url.origin).href;
       const hit = await cache.match(cacheKey).catch(() => undefined);
       if (hit) {
         const headers = new Headers(hit.headers);

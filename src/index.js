@@ -810,7 +810,7 @@ function metaOf(e, origin, extension = 'svg') {
   return {
     id, type: 'tv', name: e.name || displayEventName('', e.teamA, e.teamB),
     poster, posterShape: 'landscape', landscapePoster: poster,
-    background: !empty && origin ? `${origin}/artwork/background/${id}.${extension}` : poster,
+    background: !empty && origin ? `${origin}/artwork/background/${id}.${extension}?style=matchup-v1` : poster,
     description: !e.upcoming && e.timeLabel ? `${description}\nScheduled start: ${e.timeLabel}` : description,
     releaseInfo: empty ? 'No games today' : subtitle, genres: [sportName],
     cast: [e.teamA, e.teamB].filter(Boolean),
@@ -987,8 +987,7 @@ export default {
     if (artworkMatch) {
       const event = parseId(artworkMatch[2]);
       if (artworkMatch[1] === 'background' && event && !isEmptySport(event)) {
-        const sportName = SPORTS.find(([id]) => id === event.sport)?.[1] || 'Other Sports';
-        return detailsBackground(event, sportName);
+        return detailsBackground(event);
       }
       if (isEmptySport(event)) {
         if (artworkMatch[1] === 'wide' && OPTIONAL_SPORT_IDS.has(event.sport)) {
