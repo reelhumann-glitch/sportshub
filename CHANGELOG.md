@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.4 (hosted beta)
+## 0.4.4
 
 - Choose a 12-hour or 24-hour clock alongside the time zone. Existing settings keep the 12-hour format.
 - Accept both TV and series event links for Android TV launchers. Existing TV catalogs keep their catalog type, and either event route uses the same stream lookup.
