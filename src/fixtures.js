@@ -14,12 +14,16 @@ const SCOREBOARDS = [
   ['football/nfl', 'American Football', 'NFL'], ['basketball/nba', 'Basketball', 'NBA'],
   ['football/college-football', 'American Football', 'NCAA Football', '90'],
   ['basketball/mens-college-basketball', 'Basketball', 'NCAA Basketball', '50'],
-  ['basketball/wnba', 'Basketball', 'WNBA'], ['hockey/nhl', 'Ice Hockey', 'NHL'],
+  ['basketball/wnba', 'Basketball', 'WNBA'], ['hockey/nhl', 'Ice Hockey', 'NHL'], ['hockey/pwhl', 'Ice Hockey', 'PWHL'],
   ['baseball/mlb', 'Baseball', 'MLB'], ['soccer/eng.1', 'Soccer', 'Premier League'],
   ['soccer/esp.1', 'Soccer', 'La Liga'], ['soccer/ita.1', 'Soccer', 'Serie A'],
   ['soccer/ger.1', 'Soccer', 'Bundesliga'], ['soccer/fra.1', 'Soccer', 'Ligue 1'],
   ['soccer/uefa.champions', 'Soccer', 'UEFA Champions League'],
   ['mma/ufc', 'MMA', 'UFC'], ['mma/pfl', 'MMA', 'PFL'], ['racing/f1', 'Motorsport', 'Formula 1']
+];
+const LACROSSE_SCOREBOARDS = [
+  ['lacrosse/nll', 'Lacrosse', 'National Lacrosse League'],
+  ['lacrosse/pll', 'Lacrosse', 'Premier Lacrosse League']
 ];
 const cacheOptions = { cacheEverything: true, cacheTtlByStatus: { '200-299': 600, '429': 120, '400-428': 0, '430-599': 0 } };
 const minutes = count => count * 60 * 1000;
@@ -35,7 +39,7 @@ function fixtureFrom(row) {
   const timestamp = row.strTimestamp || (row.dateEvent && row.strTime && `${row.dateEvent}T${row.strTime}`);
   const start = Date.parse(timestamp && /(?:Z|[+-]\d{2}:?\d{2})$/i.test(timestamp) ? timestamp : `${timestamp}Z`);
   return {
-    id: row.idEvent, start, timeLabel: Number.isFinite(start) ? localTime.format(start) : '',
+    id: row.idEvent, start,
     competition: row.strLeague || '', category: row.strSport || '',
     teamA: row.strHomeTeam || '', teamB: row.strAwayTeam || '',
     badgeA: row.strHomeTeamBadge, badgeB: row.strAwayTeamBadge,
@@ -111,17 +115,22 @@ async function fetchPostedSchedules(diagnostics) {
   return pages.flatMap(page => page.status === 'fulfilled' ? page.value : []);
 }
 
-async function scoreboardFixtures(date, fetchJson, includeLowerSoccer, includeArabianSoccer, extendedDay) {
+async function scoreboardFixtures(date, fetchJson, includeLowerSoccer, includeArabianSoccer, includeLacrosse, scoreboardDays) {
   const day = date.replaceAll('-', '');
   const adjacentDay = offset => new Date(Date.parse(date) + offset * 86400000).toISOString().slice(0, 10).replaceAll('-', '');
   const feeds = [...SCOREBOARDS];
   if (includeLowerSoccer) feeds.push(['soccer/eng.2', 'Soccer', 'English League Championship']);
   if (includeArabianSoccer) feeds.push(['soccer/ksa.1', 'Soccer', 'Saudi Pro League']);
-  const results = await Promise.allSettled(feeds.map(async ([path, category, competition, group]) => {
-    const dates = category === 'Motorsport' ? `${adjacentDay(-3)}-${adjacentDay(1)}`
-      : extendedDay ? `${adjacentDay(-1)}-${adjacentDay(1)}`
-      : category === 'MMA' ? `${day}-${adjacentDay(1)}` : day;
-    const params = new URLSearchParams({ dates });
+  if (includeLacrosse) feeds.push(...LACROSSE_SCOREBOARDS);
+  const queries = feeds.flatMap(([path, category, competition, group]) => {
+    const dates = scoreboardDays?.map(day => day.replaceAll('-', '')) ?? [
+      category === 'Motorsport' ? `${adjacentDay(-3)}-${adjacentDay(1)}`
+        : category === 'MMA' ? `${day}-${adjacentDay(1)}` : day
+    ];
+    return dates.map(days => ({ path, category, competition, group, days }));
+  });
+  const results = await Promise.allSettled(queries.map(async ({ path, category, competition, group, days }) => {
+    const params = new URLSearchParams({ dates: days });
     if (group) {
       params.set('groups', group);
       params.set('limit', '500');
@@ -254,7 +263,7 @@ async function sportsDbSchedules(queries, fetchJson, { now, cache, origin, waitU
   });
 }
 
-async function metadataSnapshot(env, fetchJson, date, now, previous, scheduleCache, quick = false, timeZone = defaultTimeZone, utcDates = null) {
+async function metadataSnapshot(env, fetchJson, date, now, previous, scheduleCache, quick = false, timeZone = defaultTimeZone, utcDates = null, scoreboardDays = null) {
   const midnight = Date.parse(`${date}T00:00:00Z`);
   const key = encodeURIComponent(env.THESPORTSDB_API_KEY || '123');
   const apiKey = env.API_SPORTS_KEY?.trim();
@@ -274,14 +283,19 @@ async function metadataSnapshot(env, fetchJson, date, now, previous, scheduleCac
   const selected = enabledCatalogs(env.SPORTHUB_CATALOGS);
   const includeLowerSoccer = selected.some(row => row.group === 'lower_soccer');
   const includeArabianSoccer = selected.some(row => row.group === 'arabian_soccer');
+  const lacrosseFeeds = selected.some(row => row.sport === 'lacrosse') ? LACROSSE_SCOREBOARDS.length : 0;
+  const scoreboardFeeds = SCOREBOARDS.length + Number(includeLowerSoccer) + Number(includeArabianSoccer) + lacrosseFeeds;
+  const extraScoreboardRequests = Math.max(0, (scoreboardDays?.length ?? 1) - 1) * scoreboardFeeds;
+  const sportsDbBudget = Math.max(0, (apiKey ? 20 : 24) - Number(includeLowerSoccer)
+    - Number(includeArabianSoccer) - lacrosseFeeds - extraScoreboardRequests);
   const reuseApi = apiKey && previous?.apiSportsAt > now - minutes(60);
   const deadline = performance.now() + 2800;
   const remaining = () => Math.max(1, Math.ceil(deadline - performance.now()));
   const getJson = quick ? (url, timeout, cf) => fetchJson(url, Math.min(timeout || 8000, remaining()), cf) : fetchJson;
   const get = quick ? (input, options) => fetch(input, { ...options, signal: AbortSignal.timeout(remaining()) }) : fetch;
   const [results, scoreboards, pwhl, api, motoGp] = await Promise.all([
-    sportsDbSchedules(queries, getJson, { ...scheduleCache, requestBudget: quick ? 5 : (apiKey ? 20 : 24) - Number(includeLowerSoccer) - Number(includeArabianSoccer) }),
-    scoreboardFixtures(date, getJson, includeLowerSoccer, includeArabianSoccer, timeZone !== defaultTimeZone),
+    sportsDbSchedules(queries, getJson, { ...scheduleCache, requestBudget: quick ? Math.min(5, sportsDbBudget) : sportsDbBudget }),
+    scoreboardFixtures(date, getJson, includeLowerSoccer, includeArabianSoccer, Boolean(lacrosseFeeds), scoreboardDays),
     fetchPwhl(get).then(rows => ({ rows, failed: false }), () => ({ rows: [], failed: true })),
     reuseApi ? null : fetchApiSports(apiKey, date, get, timeZone),
     motoGpFixtures(date, getJson, scheduleCache).then(rows => ({ rows }), () => ({ rows: [], failed: true }))
@@ -338,7 +352,9 @@ const pendingFixtureRefreshes = new Set();
 export async function loadFixtures(env, fetchJson, {
   now = Date.now(), cache, origin, waitUntil
 } = {}) {
-  const timeZone = validatedTimeZone(env.SPORTHUB_TIME_ZONE) || defaultTimeZone;
+  const configuredZone = env.SPORTHUB_TIME_ZONE;
+  const timeZone = !configuredZone || configuredZone === defaultTimeZone
+    ? defaultTimeZone : validatedTimeZone(configuredZone) || defaultTimeZone;
   const dateFormatter = timeZone === defaultTimeZone ? localDate : new Intl.DateTimeFormat('en-CA', {
     timeZone, year: 'numeric', month: '2-digit', day: '2-digit'
   });
@@ -348,12 +364,6 @@ export async function loadFixtures(env, fetchJson, {
     hourCycle: use24HourClock ? 'h23' : 'h12', timeZoneName: 'short'
   });
   const date = dateFormatter.format(now);
-  const midnight = Date.parse(date + 'T00:00:00Z');
-  const utcDates = timeZone === defaultTimeZone ? null : [0, -1, 1].flatMap(offset => {
-    const start = midnight + offset * 86400000;
-    return dateFormatter.format(start) <= date && dateFormatter.format(start + 86399999) >= date
-      ? [new Date(start).toISOString().slice(0, 10)] : [];
-  });
   let cacheKey;
   let settingsHash;
   let previous;
@@ -361,7 +371,7 @@ export async function loadFixtures(env, fetchJson, {
     const settings = JSON.stringify([env.THESPORTSDB_API_KEY || '', env.API_SPORTS_KEY || '', timeZone, enabledCatalogs(env.SPORTHUB_CATALOGS).map(row => row.group).filter(Boolean), ...extraFixtureSports(env)]);
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(settings)));
     settingsHash = [...digest].map(byte => byte.toString(16).padStart(2, '0')).join('');
-    cacheKey = new Request(new URL(`/.sportshub-cache/fixtures/v5/${date}/full/${settingsHash}`, origin));
+    cacheKey = new Request(new URL(`/.sportshub-cache/fixtures/v7/${date}/full/${settingsHash}`, origin));
     try {
       const response = await cache.match(cacheKey);
       if (response) previous = await response.json();
@@ -371,7 +381,33 @@ export async function loadFixtures(env, fetchJson, {
   const fresh = previous?.refreshedAt > now - minutes(10) && !previous.partial;
   const canReuse = fast && previous?.refreshedAt > now - minutes(30);
   const build = async (quick, background = false) => {
-    const result = await metadataSnapshot(env, fetchJson, date, now, previous, { cache, origin, waitUntil, now, settingsHash }, quick, timeZone, utcDates);
+    let utcDates = null;
+    let scoreboardDays = null;
+    if (timeZone !== defaultTimeZone) {
+      const dayLength = 86400000;
+      const midnight = Date.parse(date + 'T00:00:00Z');
+      // Find local midnight in UTC, including across daylight saving transitions.
+      const boundary = localDay => {
+        let low = midnight - 2 * dayLength;
+        let high = midnight + 3 * dayLength;
+        while (high - low > 1) {
+          const middle = Math.floor((low + high) / 2);
+          if (dateFormatter.format(middle) < localDay) low = middle;
+          else high = middle;
+        }
+        return high;
+      };
+      const nextDate = new Date(midnight + dayLength).toISOString().slice(0, 10);
+      const start = boundary(date);
+      const end = boundary(nextDate) - 1;
+      const middle = Math.floor((start + end) / 2);
+      const utcDay = time => new Date(time).toISOString().slice(0, 10);
+      utcDates = [...new Set([utcDay(now), utcDay(start), utcDay(middle), utcDay(end)])];
+      // ESPN scoreboards use Eastern dates. Query the active date first.
+      scoreboardDays = [...new Set([localDate.format(now), localDate.format(start),
+        localDate.format(middle), localDate.format(end)])];
+    }
+    const result = await metadataSnapshot(env, fetchJson, date, now, previous, { cache, origin, waitUntil, now, settingsHash }, quick, timeZone, utcDates, scoreboardDays);
     if (cacheKey) {
       const save = cache.put(cacheKey, Response.json(result, {
         headers: { 'cache-control': 'public, max-age=21600' }
@@ -436,6 +472,7 @@ async function badgeData(value, promotion = false) {
 }
 
 const SCOREBOARD_THEMES = {
+  lacrosse: ['Lacrosse', '#a7ddb4', '<path d="M8 57 40 28m0 0 3-16 13-5 4 12-11 12zM43 12l6 19m-9-3 20-9"/><circle cx="24" cy="22" r="4"/>'],
   snooker: ['Snooker', '#79dfab', '<path d="M5 53 57 11"/><circle cx="24" cy="23" r="8"/><circle cx="43" cy="37" r="7"/><circle cx="53" cy="51" r="7"/><circle cx="34" cy="54" r="7"/>'],
   darts: ['Darts', '#ffb1a9', '<circle cx="29" cy="35" r="24"/><circle cx="29" cy="35" r="16"/><circle cx="29" cy="35" r="7"/><path d="m29 35 25-25m-1 1 1-7 6 1 1 6-8 1"/>'],
   cricket: ['Cricket', '#f1d487', '<path d="M10 57V34m7 23V34m7 23V34M8 34h18M29 52l-7-7 24-30 9 8Zm17-37 6-9 5 4-6 9"/><circle cx="51" cy="55" r="5"/>'],

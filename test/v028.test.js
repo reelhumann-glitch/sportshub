@@ -279,7 +279,7 @@ test('catalog preferences expose only the selected rows and keep standard defaul
 test('the optional sports have dedicated rows and scoreboard artwork and stay out of Other Sports', async t => {
   const examples = [
     'World Snooker Championship', 'PDC World Darts Championship', 'India vs Australia',
-    'PBA Tour Finals', 'Lions vs Eagles', 'PGA Tour Championship', 'Tour de France', 'BKFC Fight Night'
+    'PBA Tour Finals', 'Lions vs Eagles', 'PGA Tour Championship', 'Tour de France', 'Toronto Rock vs Halifax Thunderbirds', 'BKFC Fight Night'
   ];
   const fixtures = optionalSports.map(([id, name], index) => scheduleFixture(id, examples[index], name));
   const schedule = mockSchedule(t, fixtures);
@@ -861,8 +861,8 @@ test('stream resolution drops clearly broken HLS while keeping uncertain and hea
   const request = new Request('https://sportshub.test/stream/tv/' + item + '.json');
   const env = { NUVIO_MANIFEST_URL: 'https://provider.test/manifest.json' };
   const result = await (await worker.fetch(request, env)).json();
-  assert.deepEqual(result.streams.map(stream => stream.url), [urls[0], urls[3], urls[4], urls[5]]);
-  assert.deepEqual(result.streams.map(stream => stream.name.endsWith(' · ⚡ Verified')), [true, false, false, false]);
+  assert.deepEqual(result.streams.map(stream => stream.url), [urls[3], urls[4], urls[5], urls[0]]);
+  assert.deepEqual(result.streams.map(stream => stream.name.endsWith(' · ⚡ Verified')), [false, false, false, true]);
   assert.equal(new Headers(requested.get(new URL(urls[0]).pathname)).get('referer'), referrer);
   assert.equal(requested.has(new URL(urls[4]).pathname), false);
   requested.clear();
@@ -1224,4 +1224,17 @@ test('TV and launcher series links resolve the same sports event and streams', a
   assert.deepEqual(requests, ['/stream/tv/match.json', '/stream/tv/match.json']);
   assert.equal((await get('/meta/series/tt123.json')).status, 404);
   assert.equal((await get('/stream/movie/' + event + '.json')).status, 404);
+});
+
+test('quality-first ordering keeps English above unknown and higher resolution above verified lower resolution', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1500000,RESOLUTION=1280x720\nchild.m3u8\n'));
+  const candidates = [
+    { provider: 'A', language: 'english', stream: { name: '1080p', url: 'https://example.test/hd.mp4' } },
+    { provider: 'A', language: 'english', stream: { name: '720p', url: 'https://nuviosports.xyz/quality-order-720.m3u8' } },
+    { provider: 'B', language: 'unknown', stream: { name: '2160p', url: 'https://example.test/uhd.mp4' } },
+    { provider: 'C', language: 'other', codes: ['en', 'es'], stream: { name: '1080p', url: 'https://example.test/dual.mp4' } }
+  ];
+  const streams = await rankStreams(candidates, { qualityFirst: true });
+  assert.deepEqual(streams.map(stream => new URL(stream.url).pathname), ['/hd.mp4', '/dual.mp4', '/quality-order-720.m3u8', '/uhd.mp4']);
+  assert.match(streams[2].name, /720p.*Verified/);
 });

@@ -38,7 +38,8 @@ export async function fetchPwhl(fetchImpl = fetch) {
       strHomeTeam: teamCase(home), strAwayTeam: teamCase(away),
       strHomeTeamBadge: pwhlLogo(game.home_team, 'home_team_logo'),
       strAwayTeamBadge: pwhlLogo(game.visiting_team, 'visiting_team_logo'),
-      strStatus: /^final/i.test(game.game_status) ? 'finished' : game.game_status
+      strStatus: /^final/i.test(game.game_status) ? 'finished'
+        : /^\d{1,2}:\d{2}\b/.test(game.game_status) ? '' : game.game_status
     }];
   });
 }

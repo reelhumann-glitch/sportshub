@@ -6,6 +6,7 @@ import { catalogs, enabledCatalogs, optionalSports, sports } from '../docs/catal
 const SPORTS = sports.map(([id, name]) => [id, name]);
 const OPTIONAL_SPORT_IDS = new Set(optionalSports.map(([id]) => id));
 const OPTIONAL_SPORT_LABELS = [
+  ['lacrosse', /\b(?:lacrosse|nll|pll)\b/],
   ['snooker', /\b(?:snooker|wst)\b/],
   ['darts', /\b(?:darts|pdc world (?:championship|cup)|world matchplay)\b/],
   ['cricket', /\b(?:cricket|ipl|t20i?|odi|the ashes|ranji trophy|the hundred)\b/],
@@ -34,7 +35,7 @@ const PENGUPLAY_SPORTS = {
   hockey: 'hockey', baseball: 'baseball', mma: 'mma', tennis: 'tennis',
   motorsport: 'motorsport', rugby: 'rugby', other: 'other',
   snooker: 'snooker', darts: 'darts', cricket: 'cricket', bowling: 'bowling',
-  volleyball: 'volleyball', golf: 'golf', cycling: 'cycling', boxing: 'boxing'
+  volleyball: 'volleyball', lacrosse: 'lacrosse', golf: 'golf', cycling: 'cycling', boxing: 'boxing'
 };
 function penguPlaySport(id) {
   const slug = /(?:^|\.)pp-live-([a-z_]+)$/.exec(id)?.[1];
@@ -53,14 +54,15 @@ const AIO_PROVIDERS = [
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS', 'access-control-allow-headers': 'Content-Type' };
 const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/\b(fc|cf|sc|ac|bc|wfc|afc|club)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
 const cleanName = s => String(s ?? '').replace(/^\s*(?:🔴|🟢|🔜|✅|🏆)+\s*/, '').replace(/^LIVE\s*:\s*/i, '').trim();
-const query = url => { try { return new URL(url).searchParams; } catch { return new URLSearchParams(); } };
+const query = url => { if (!url) return new URLSearchParams(); try { return new URL(url).searchParams; } catch { return new URLSearchParams(); } };
 const arr = v => Array.isArray(v) ? v : [];
 const decodeCnc = id => {
   if (!String(id).startsWith('cnc:')) return null;
   try { const raw = id.slice(4).replace(/-/g, '+').replace(/_/g, '/'); const padded = raw + '='.repeat((4 - raw.length % 4) % 4); return JSON.parse(atob(padded)); } catch { return null; }
 };
 function sportFrom(item, provider, cnc) {
-  const posterCat = query(item.poster || item.background || '').get('cat') || '';
+  const artwork = item.poster || item.background;
+  const posterCat = artwork ? query(artwork).get('cat') || '' : '';
   const category = [posterCat, item.category, item.eventCat, cnc?.eventInfo?.eventCat, ...arr(item.genres)].join(' ').toLowerCase();
   const namedCompetition = [item.league, item.competition, item.tournament, cnc?.eventInfo?.league,
     cnc?.eventInfo?.competition, cnc?.eventInfo?.eventName, item.name, item.title].join(' ');
@@ -190,14 +192,40 @@ function eventFrom(item, provider, filter = true, sportHint) {
     sourceIds: [{ provider, id }], raw: item
   };
 }
-function similarity(a, b) {
-  const x = norm(a), y = norm(b);
-  if (!x || !y) return 0;
-  if (x === y) return 1;
-  const xt = new Set(x.split(' ')), yt = new Set(y.split(' '));
-  const overlap = [...xt].filter(t => yt.has(t)).length;
-  return overlap / Math.min(xt.size, yt.size);
+function teamWords(label) {
+  const name = norm(label);
+  return { name, words: new Set(name ? name.split(' ') : []) };
 }
+
+function wordSimilarity(a, b) {
+  if (!a.name || !b.name) return 0;
+  if (a.name === b.name) return 1;
+  const aIsSmaller = a.words.size <= b.words.size;
+  const smaller = aIsSmaller ? a.words : b.words;
+  const larger = aIsSmaller ? b.words : a.words;
+  let overlap = 0;
+  for (const word of smaller) if (larger.has(word)) overlap++;
+  return overlap / smaller.size;
+}
+
+function similarity(a, b) {
+  return wordSimilarity(teamWords(a), teamWords(b));
+}
+
+function fixtureComparator() {
+  const labels = new Map();
+  const wordsFor = label => {
+    let words = labels.get(label);
+    if (!words) {
+      words = teamWords(label);
+      labels.set(label, words);
+    }
+    return words;
+  };
+  const compare = (a, b) => wordSimilarity(wordsFor(a), wordsFor(b));
+  return (a, b) => sameFixture(a, b, compare);
+}
+
 function matchesUfcReplacement(fixture, listing) {
   // UFC confirmed Kopylov replaced Magomedov on the December 5 Riyadh card.
   const eventDay = Date.UTC(2026, 11, 5);
@@ -210,7 +238,7 @@ function ufcCardNumber(event) {
   return /^(ufc(?: fight night)? \d{2,3})\b/.exec(name)?.[1];
 }
 
-function sameFixture(a, b) {
+function sameFixture(a, b, compare = similarity) {
   if (a.sport !== b.sport) return false;
   if ((['winter', 'extreme'].includes(a.sport) || OPTIONAL_SPORT_IDS.has(a.sport)) && (!a.teamB || !b.teamB)) {
     const name = norm(a.name || a.title || a.teamA);
@@ -252,9 +280,11 @@ function sameFixture(a, b) {
       || (/\bvs\b/.test(first) && /\bvs\b/.test(second) && similarity(first, second) === 1));
   }
   if (!a.teamA || !a.teamB || !b.teamA || !b.teamB) return false;
-  const direct = similarity(a.teamA, b.teamA) + similarity(a.teamB, b.teamB);
-  const reverse = similarity(a.teamA, b.teamB) + similarity(a.teamB, b.teamA);
-  return Math.max(direct, reverse) >= 1.7;
+  // Each team can contribute at most one point to a match.
+  const direct = compare(a.teamA, b.teamA);
+  if (direct + 1 >= 1.7 && direct + compare(a.teamB, b.teamB) >= 1.7) return true;
+  const reverse = compare(a.teamA, b.teamB);
+  return reverse + 1 >= 1.7 && reverse + compare(a.teamB, b.teamA) >= 1.7;
 }
 function mergeBadges(event, source) {
   const direct = similarity(event.teamA, source.teamA) + similarity(event.teamB, source.teamB);
@@ -267,10 +297,10 @@ function mergeBadges(event, source) {
     [event[primary], event[fallback]] = [...new Set(candidates.map(publicBadge).filter(Boolean))];
   }
 }
-function mergeEvents(events) {
+function mergeEvents(events, matchesFixture = fixtureComparator()) {
   const out = [];
   for (const e of events) {
-    const match = out.find(x => sameFixture(x, e));
+    const match = out.find(x => matchesFixture(x, e));
     if (!match) out.push({ ...e, sourceIds: [...e.sourceIds] });
     else {
       for (const src of e.sourceIds) if (!match.sourceIds.some(x => x.provider === src.provider && x.id === src.id
@@ -413,13 +443,47 @@ async function discoverLiveEvents(env, checkAllAddOnCards, checkScoreboard) {
   }));
   return [...events.filter(event => event.sport !== 'other'), ...checked.filter(Boolean)];
 }
+function indexKnownFixtures(fixtures, matchesFixture) {
+  const bySport = new Map();
+  const byTeamWord = new Map();
+  for (const fixture of fixtures) {
+    const sport = fixture.sport;
+    if (!bySport.has(sport)) bySport.set(sport, []);
+    bySport.get(sport).push(fixture);
+    if (!fixture.teamA || !fixture.teamB) continue;
+    if (!byTeamWord.has(sport)) byTeamWord.set(sport, new Map());
+    const words = byTeamWord.get(sport);
+    for (const word of new Set([...teamWords(fixture.teamA).words, ...teamWords(fixture.teamB).words])) {
+      if (!words.has(word)) words.set(word, []);
+      words.get(word).push(fixture);
+    }
+  }
+  return event => {
+    // These sports can match a title or card number without matching both team names.
+    if (['mma', 'motorsport', 'winter', 'extreme'].includes(event.sport) || OPTIONAL_SPORT_IDS.has(event.sport)) {
+      return bySport.get(event.sport)?.some(fixture => matchesFixture(event, fixture)) ?? false;
+    }
+    if (!event.teamA || !event.teamB) return false;
+    const words = byTeamWord.get(event.sport);
+    if (!words) return false;
+    // Both teams must share a word in either orientation. Search the smaller candidate list.
+    const candidates = team => [...teamWords(team).words].flatMap(word => words.get(word) || []);
+    const home = candidates(event.teamA);
+    if (!home.length) return false;
+    const away = candidates(event.teamB);
+    return (home.length <= away.length ? home : away).some(fixture => matchesFixture(event, fixture));
+  };
+}
+
 async function checkAddOnCards(events, known, env, previous, now, liveScoreboard, quick = false) {
   const covered = [], supplement = [];
   const scoreboard = new Map();
+  const matchesFixture = fixtureComparator();
+  let matchesKnown;
   const collegeFootball = known.filter(fixture => fixture.sport === 'football' && fixture.competition === 'NCAA Football');
   for (const event of events) {
     if (liveScoreboard) {
-      const fixture = findFixture(event, liveScoreboard, true);
+      const fixture = findFixture(event, liveScoreboard, true, matchesFixture);
       if (fixture) {
         const card = scoreboard.get(fixture) || { ...fixture, sourceIds: [], scoreboard: true };
         for (const source of event.sourceIds) {
@@ -431,8 +495,8 @@ async function checkAddOnCards(events, known, env, previous, now, liveScoreboard
       }
       if (event.onlyScoreboard || !event.eligible) continue;
     }
-    const backedBySchedule = event.sport === 'other' ? findFixture(event, collegeFootball)
-      : known.some(fixture => sameFixture(event, fixture));
+    const backedBySchedule = event.sport === 'other' ? findFixture(event, collegeFootball, false, matchesFixture)
+      : (matchesKnown ??= indexKnownFixtures(known, matchesFixture))(event);
     (backedBySchedule ? covered : supplement).push(event);
   }
   const checks = new Map(previous?.checks || []);
@@ -445,7 +509,7 @@ async function checkAddOnCards(events, known, env, previous, now, liveScoreboard
     const card = { ...fixture, scoreboard: true };
     if (!scoreboard.has(fixture) && checks.has(gameKey(card))) scoreboard.set(fixture, card);
   }
-  const candidates = [...scoreboard.values(), ...mergeEvents(supplement)].map(event => {
+  const candidates = [...scoreboard.values(), ...mergeEvents(supplement, matchesFixture)].map(event => {
     const key = gameKey(event);
     const prior = checks.get(key);
     const sources = new Map(prior?.sources?.filter(([, record]) => stillPlayable(record)) || []);
@@ -515,7 +579,7 @@ async function discoveredLiveEvents(env, { cache, origin, waitUntil }, scheduleC
     ...(env.FETCH_AIOSTREAMS ? [env.SPORTHUB_CATALOGS] : [])]);
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(settings)));
   const hash = [...digest].map(byte => byte.toString(16).padStart(2, '0')).join('');
-  const key = new Request(new URL('/.sportshub-cache/live-addons/v4/' + hash, origin));
+  const key = new Request(new URL('/.sportshub-cache/live-addons/v6/' + hash, origin));
   const previous = await Promise.resolve().then(() => cache.match(key))
     .then(response => response?.json()).catch(() => null);
   const now = Date.now();
@@ -660,6 +724,7 @@ function scheduledEvents({ fixtures, isUpcoming, formatTime }, catalog, env, ava
     .sort((a, b) => priority.indexOf(a.provider) - priority.indexOf(b.provider) || a.start - b.start);
   const events = [];
   const bySport = new Map();
+  const matchesFixture = fixtureComparator();
   for (const event of candidates) {
     let sportEvents = bySport.get(event.sport);
     if (!sportEvents) {
@@ -669,7 +734,7 @@ function scheduledEvents({ fixtures, isUpcoming, formatTime }, catalog, env, ava
     const match = sportEvents.find(previous => (
       Math.abs(previous.start - event.start) < 20 * 60000
       || (event.sport === 'mma' && event.provider === 'whatson' && previous.provider === 'whatson')
-    ) && sameFixture(previous, event));
+    ) && matchesFixture(previous, event));
     if (match) {
       mergeBadges(match, event);
       if (!match.status) match.status = event.status;
@@ -696,8 +761,8 @@ function scheduledEvents({ fixtures, isUpcoming, formatTime }, catalog, env, ava
       };
     });
 }
-function findFixture(event, fixtures, allowUnclassified = false) {
-  const matches = fixtures.filter(fixture => sameFixture(
+function findFixture(event, fixtures, allowUnclassified = false, matchesFixture = sameFixture) {
+  const matches = fixtures.filter(fixture => matchesFixture(
     event.sport === 'other' && (allowUnclassified || ['CNC', 'STREMVERSE'].includes(event.provider)
       || (fixture.sport === 'football' && fixture.competition === 'NCAA Football'))
       ? { ...event, sport: fixture.sport } : event,
@@ -893,8 +958,9 @@ async function fetchStreams(sourceIds, env, diagnostics, timeout = 12000, preloa
   const preference = String(env.SPORTHUB_STREAM_LANGUAGES || '').trim().toLowerCase();
   const preferred = candidates.filter(candidate => streamLanguageAllowed(candidate, preference));
   // The preferred mode ranks English first without filtering other languages.
-  const preferEnglish = !preference || preference === 'preferred';
-  return rankStreams(preferred, { preferEnglish, quick: env.SPORTHUB_FAST_RESPONSES === 'true' });
+  const chosenLanguages = preference.split(',').map(code => code.trim());
+  const preferEnglish = !preference || ['preferred', 'english', 'en'].some(code => chosenLanguages.includes(code));
+  return rankStreams(preferred, { preferEnglish, qualityFirst: true, quick: env.SPORTHUB_FAST_RESPONSES === 'true' });
 }
 async function liveCatalogEvents(schedule, env, availableCatalogs, cacheOptions, now) {
   const live = scheduledEvents(schedule, { id: 'live_now' }, env, availableCatalogs, now)
@@ -943,7 +1009,7 @@ async function liveCatalogEvents(schedule, env, availableCatalogs, cacheOptions,
 
 function manifest(env = {}, rows = enabledCatalogs(env.SPORTHUB_CATALOGS)) {
   return {
-    id: 'community.sportshub.live', version: '0.4.4', name: env.SPORTHUB_HOSTED ? 'Sport-O-Hub' : 'SportsHub',
+    id: 'community.sportshub.live', version: '0.4.5', name: env.SPORTHUB_HOSTED ? 'Sport-O-Hub' : 'SportsHub',
     description: 'Live sports and today’s upcoming games, with configurable stream languages.',
     resources: ['catalog', 'meta', 'stream'], types: ['tv', 'series'], idPrefixes: ['sh_'],
     catalogs: rows.map(({ id, name, extra }) => ({ type: 'tv', id, name, extra })),

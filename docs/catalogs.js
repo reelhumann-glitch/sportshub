@@ -4,7 +4,7 @@ export const optionalSports = [
   ['snooker', 'Snooker', '🎱'], ['darts', 'Darts', '🎯'],
   ['cricket', 'Cricket', '🏏'], ['bowling', 'Bowling', '🎳'],
   ['volleyball', 'Volleyball', '🏐'], ['golf', 'Golf', '⛳'],
-  ['cycling', 'Cycling', '🚴'], boxing
+  ['cycling', 'Cycling', '🚴'], ['lacrosse', 'Lacrosse', '🥍'], boxing
 ];
 
 const optionalSportIds = new Set(optionalSports.map(([id]) => id));

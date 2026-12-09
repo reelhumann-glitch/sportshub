@@ -6,7 +6,7 @@
   <meta name="description" content="Set up SportsHub with your own sports addons and Cloudflare account.">
   <title>SportsHub Setup</title>
   <link rel="stylesheet" href="wizard.css?v=worker-address">
-  <script type="module" src="wizard.js?v=clock-format"></script>
+  <script type="module" src="wizard.js?v=0.4.5"></script>
 </head>
 <body>
   <main>
@@ -83,7 +83,7 @@
           <label><input type="radio" name="language" value="english"> English only</label>
           <label><input type="radio" name="language" value="selected"> Selected languages</label>
           <label><input type="radio" name="language" value="any"> Any language</label>
-          <small>English only hides streams with an unknown language. English preferred keeps those streams and other languages while favoring English. SportsHub lists verified feeds first.</small>
+          <small>English only hides streams with an unknown language. English preferred keeps those streams and other languages while favoring English. Within a language group, higher resolutions appear first.</small>
           </fieldset>
           <fieldset id="language-options" hidden>
           <legend>Select one or more languages</legend>

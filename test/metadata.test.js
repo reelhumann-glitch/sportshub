@@ -218,3 +218,28 @@ test('viewer time zone changes the calendar day and kickoff time, and Saudi fixt
   assert.match(military.formatTime(Date.parse('2026-12-07T21:00:00Z')), /^00:00/);
   assert.ok(seen.some(url => url.includes('/ksa.1/')));
 });
+
+test('non-default zones use single ESPN days and retain a live game across the date boundary', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
+  const requestedDays = [];
+  const now = Date.parse('2026-12-09T04:30:00Z');
+  const schedule = await loadFixtures({ SPORTHUB_TIME_ZONE: 'Europe/London' }, async input => {
+    const url = new URL(input);
+    if (!url.pathname.endsWith('/hockey/nhl/scoreboard')) return { events: [] };
+    const day = url.searchParams.get('dates');
+    requestedDays.push(day);
+    if (!/^\d{8}$/.test(day)) throw new Error('HTTP 400');
+    const live = day === '20261208';
+    return { events: [{
+      id: day, date: live ? '2026-12-09T04:00:00Z' : '2026-12-09T19:00:00Z',
+      status: { type: { state: live ? 'in' : 'pre' } },
+      competitions: [{ competitors: [
+        { homeAway: 'home', team: { displayName: 'Home Team' } },
+        { homeAway: 'away', team: { displayName: 'Away Team' } }
+      ] }]
+    }] };
+  }, { now });
+  assert.deepEqual(requestedDays, ['20261208', '20261209']);
+  assert.ok(schedule.fixtures.some(fixture => fixture.status === 'live'));
+  assert.equal(schedule.fixtures.filter(schedule.isUpcoming).length, 1);
+});

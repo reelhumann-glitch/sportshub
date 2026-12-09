@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.5
+
+- Add an optional Lacrosse catalog with its own artwork and ESPN scoreboard coverage for the NLL and PLL. Lacrosse listings now have a dedicated sport classification.
+- Use ESPN’s PWHL scoreboard to confirm live status when the league schedule still shows a kickoff time. Live Now still requires a usable stream when stream checks are enabled.
+- Restore missing fixtures for non-default time zones by requesting individual ESPN scoreboard dates. Upcoming Today still follows the selected time zone.
+- Reduce Live Now CPU by reusing normalized team names, narrowing comparisons to plausible fixtures, and formatting kickoff times only for visible cards.
+- Respect each user’s language settings when sorting streams. When English is preferred or selected, English audio appears first. Within each language group, higher resolutions appear before lower resolutions, with Verified breaking ties at the same resolution.
+
+
 ## 0.4.4
 
 - Redesign event-detail backgrounds with team or promotion logos on the right and space for Nuvio controls on the left. Catalog posters keep their existing layout.

@@ -1,4 +1,4 @@
-# SportsHub 0.4.4
+# SportsHub 0.4.5
 
 ![Sport-O-Hub](assets/sport-o-hub.png)
 
@@ -12,7 +12,7 @@ Sport-O-Hub brings live games, upcoming fixtures, and matchup artwork to Nuvio. 
 
 The wizard guides you through AIOStreams setup, optional catalog selection, Cloudflare deployment, and installation in Nuvio.
 
-See the [0.4.4 changelog](CHANGELOG.md) and [hosted deployment instructions](hosted/README.md).
+See the [0.4.5 changelog](CHANGELOG.md) and [hosted deployment instructions](hosted/README.md).
 
 <details>
 <summary>Manual browser setup and troubleshooting</summary>
@@ -69,7 +69,7 @@ Sport-O-Hub advertises landscape cards. Team games use matchup artwork. Combat s
 
 Game details use a separate background with a centered league or promotion logo. If a logo is unavailable, Sport-O-Hub centers the league or sport name.
 
-Sport-O-Hub lists verified HLS playlists first. Within each verification group, it puts streams with an identified language ahead of streams with an unknown language, then sorts by resolution and bitrate from highest to lowest. The default language setting gives English priority. The leading results include the best eligible stream from each available addon, followed by other unique streams.
+SportsHub ranks streams by language preference and resolution. Verification breaks ties at the same resolution.
 
 When you open a game, Sport-O-Hub checks HLS playlists on trusted hosts in batches of six using the same language and quality order. It works within a request budget. It caches verified and dead results for 30 seconds per Worker instance and drops URLs that return 404, 410, or non-playlist content. Unchecked and inconclusive streams stay available. Logo fallbacks are from Wikimedia Commons ([UFC](https://commons.wikimedia.org/wiki/File:UFC_Logo.svg), [WWE](https://commons.wikimedia.org/wiki/File:WWE_Official_Logo.svg), and [Formula 1](https://commons.wikimedia.org/wiki/File:Formula_One_logo.svg)).
 

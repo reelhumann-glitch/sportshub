@@ -135,7 +135,7 @@ function firstPerProvider(entries) {
   return [...first, ...remaining];
 }
 
-export async function rankStreams(candidates, { preferEnglish = true, quick = false } = {}) {
+export async function rankStreams(candidates, { preferEnglish = true, quick = false, qualityFirst = false } = {}) {
   const entries = candidates.map(candidate => ({
     ...candidate,
     languageRank: Number(candidate.language === 'english' || candidate.language === 'other')
@@ -184,10 +184,24 @@ export async function rankStreams(candidates, { preferEnglish = true, quick = fa
     }
   }
 
+  const verifiedOrder = (a, b) => Number(b.state === 'verified') - Number(a.state === 'verified');
+  const rankByQuality = (a, b) => b.languageRank - a.languageRank
+    || b.quality.height - a.quality.height
+    || verifiedOrder(a, b)
+    || b.quality.bitrate - a.quality.bitrate;
   const ranked = entries.filter(entry => entry.state !== 'dead')
-    .sort((a, b) => Number(b.state === 'verified') - Number(a.state === 'verified')
-      || compareQuality(a, b));
-  return firstPerProvider(ranked)
+    .sort(qualityFirst ? rankByQuality : (a, b) => verifiedOrder(a, b) || compareQuality(a, b));
+  const ordered = [];
+  if (qualityFirst) {
+    // Offer more providers among ties without jumping across language or quality tiers.
+    for (let start = 0; start < ranked.length;) {
+      let end = start + 1;
+      while (end < ranked.length && rankByQuality(ranked[start], ranked[end]) === 0) end++;
+      ordered.push(...firstPerProvider(ranked.slice(start, end)));
+      start = end;
+    }
+  }
+  return (qualityFirst ? ordered : firstPerProvider(ranked))
     .map(({ stream, provider, language, languageLabel, quality, state }) => {
       const { name, title, description, ...playback } = stream;
       const resolutionLabel = quality.height ? `${quality.adaptive ? 'Up to ' : ''}${quality.height}p` : 'Quality unknown';
