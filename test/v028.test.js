@@ -1158,18 +1158,24 @@ test('Live Now returns confirmed cards on the first request even when fast respo
     return Response.json({ streams: url.pathname.includes('no-stream')
       ? [] : [{ name: 'English', url: 'https://video.test/known.mp4' }] });
   });
-  const response = await worker.fetch(new Request('https://fast-cold.test/catalog/tv/live_now.json'), {
+  const env = {
     NUVIO_MANIFEST_URL: 'https://fast-upstream.test/manifest.json',
     SPORTHUB_CHECK_SCOREBOARD_STREAMS: 'true',
-    SPORTHUB_FAST_RESPONSES: 'true'
-  }, {
+    SPORTHUB_FAST_RESPONSES: 'true',
+    SPORTHUB_HIDE_EMPTY_LEAGUES: 'true',
+    SPORTHUB_CATALOGS: 'live_now,sport_mma,sport_golf'
+  };
+  const options = {
     metadataCache: {
       async match(key) { return entries.get(key.url)?.clone(); },
       async put(key, value) { entries.set(key.url, value.clone()); }
     },
     waitUntil: promise => background.push(promise)
-  });
-  assert.deepEqual((await response.json()).metas.map(card => card.name), ['UFC 400: Smith vs Jones']);
+  };
+  const get = async path => (await worker.fetch(new Request('https://fast-cold.test' + path), env, options)).json();
+  assert.deepEqual((await get('/catalog/tv/live_now.json')).metas.map(card => card.name), ['UFC 400: Smith vs Jones']);
+  assert.deepEqual((await get('/manifest.json')).catalogs.map(row => row.id), ['live_now', 'sport_mma']);
+  assert.deepEqual((await get('/catalog/tv/sport_mma.json')).metas.map(card => card.name), ['UFC 400: Smith vs Jones']);
   await Promise.all(background);
 });
 
@@ -1247,4 +1253,62 @@ test('optional resolution floor handles unknown streams independently', async ()
   const get = async keepUnknown => (await rankStreams(candidates, { minimumHeight: 720, keepUnknown })).map(s => s.url);
   assert.deepEqual(await get(true), ['https://video.test/hd.mp4', 'https://video.test/unknown.mp4']);
   assert.deepEqual(await get(false), ['https://video.test/hd.mp4']);
+});
+
+test('channel-backed shows require the broadcast window and expire at its end', async t => {
+  let now = Date.parse('2026-12-11T01:59:00Z');
+  t.mock.method(Date, 'now', () => now);
+  const cache = new Map();
+  const metadataCache = {
+    match: async key => cache.get(key.url)?.clone(),
+    put: async (key, response) => { cache.set(key.url, response.clone()); }
+  };
+  t.mock.method(globalThis, 'fetch', async input => {
+    const url = new URL(input);
+    if (url.hostname === 'www.whatsportson.com') {
+      const graph = [{
+        '@type': 'SportsEvent', '@id': 'show', name: 'WWE Weekly Showcase',
+        eventStatus: 'https://schema.org/EventScheduled',
+        startDate: '2026-12-11T02:00:00Z', endDate: '2026-12-11T04:00:00Z'
+      }];
+      return new Response('<script type="application/ld+json">' + JSON.stringify({ '@graph': graph }) + '</script>');
+    }
+    if (url.hostname !== 'channel-upstream.test') return Response.json({ events: [] });
+    if (url.pathname.includes('/catalog/')) return Response.json({ metas: [
+      { id: 'impact', name: 'LIVE: TNA iMPACT!', category: 'MMA' },
+      { id: 'weekly', name: 'LIVE: WWE Weekly Showcase', category: 'MMA' },
+      { id: 'unknown', name: 'LIVE: WWE Unknown Show', category: 'MMA' },
+      { id: 'fight', name: 'LIVE: UFC 400: Smith vs Jones', category: 'MMA' }
+    ] });
+    const description = url.pathname.endsWith('/fight.json') ? 'Dedicated event feed' : '📡 AMC';
+    return Response.json({ streams: [{ description, url: 'https://video.test/play.mp4' }] });
+  });
+  const env = {
+    NUVIO_MANIFEST_URL: 'https://channel-upstream.test/manifest.json',
+    SPORTHUB_CHECK_SCOREBOARD_STREAMS: 'true'
+  };
+  const get = async () => {
+    const response = await worker.fetch(new Request('https://broadcast-window.test/catalog/tv/live_now.json'), env, { metadataCache });
+    return (await response.json()).metas.map(card => card.name).sort();
+  };
+  assert.deepEqual(await get(), ['UFC 400: Smith vs Jones']);
+  now = Date.parse('2026-12-11T02:00:00Z');
+  assert.deepEqual(await get(), ['TNA iMPACT!', 'UFC 400: Smith vs Jones', 'WWE Weekly Showcase']);
+  now = Date.parse('2026-12-11T03:59:55Z');
+  assert.deepEqual(await get(), ['TNA iMPACT!', 'UFC 400: Smith vs Jones', 'WWE Weekly Showcase']);
+  now = Date.parse('2026-12-11T04:00:00Z');
+  assert.deepEqual(await get(), ['UFC 400: Smith vs Jones']);
+});
+
+test('labels recognizable Other Sports and merges translated team names', () => {
+  const a = eventFrom(live('NORGE vs DANMARK', 'Floorball'), 'NUVIO');
+  const b = eventFrom(live('Norway vs Denmark', 'Innebandy'), 'NUVIO');
+  assert.equal(a.sport, 'other');
+  assert.match(a.description, /Sport: Floorball/);
+  assert.ok(sameFixture(a, b));
+  const handball = eventFrom(live('PSG vs Veszprém', 'Handball'), 'NUVIO');
+  assert.equal(handball.sport, 'other');
+  assert.match(handball.description, /Sport: Handball/);
+  assert.equal(eventFrom(live('TNA iMPACT!', 'Wrestling'), 'NUVIO').sport, 'mma');
+  assert.equal(eventFrom(live('MLB Network Presents', 'Baseball'), 'NUVIO'), null);
 });

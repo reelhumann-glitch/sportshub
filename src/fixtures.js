@@ -69,7 +69,7 @@ async function cachedSchedule(path, ttl, { cache, origin, waitUntil, now = Date.
 
 export async function postedScheduleFixtures(diagnostics, options = {}) {
   if (diagnostics) return fetchPostedSchedules(diagnostics);
-  const result = await cachedSchedule('posted-schedules/v1', 600, options, async () => {
+  const result = await cachedSchedule('posted-schedules/v2', 600, options, async () => {
     const sources = [];
     const fixtures = await fetchPostedSchedules(sources);
     return { fixtures, complete: sources.every(source => Number.isInteger(source.fixtures)) };
@@ -103,7 +103,8 @@ async function fetchPostedSchedules(diagnostics) {
           strAwayTeam: category === 'MMA' ? '' : teams[1].name,
           strLeague: event.organizer?.name, strSport: category
         });
-        if (Number.isFinite(fixture.start)) fixtures.set(fixture.id, { ...fixture, title: event.name, provider: 'whatson' });
+        const end = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(event.endDate || '') ? Date.parse(event.endDate) : undefined;
+        if (Number.isFinite(fixture.start)) fixtures.set(fixture.id, { ...fixture, end, title: event.name, provider: 'whatson' });
       }
     }
     if (diagnostics) diagnostics[index].fixtures = fixtures.size;

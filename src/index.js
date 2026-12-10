@@ -60,6 +60,43 @@ const decodeCnc = id => {
   if (!String(id).startsWith('cnc:')) return null;
   try { const raw = id.slice(4).replace(/-/g, '+').replace(/_/g, '/'); const padded = raw + '='.repeat((4 - raw.length % 4) % 4); return JSON.parse(atob(padded)); } catch { return null; }
 };
+// Preserve the sport label even when several sports share a catalog.
+const detailSports = [
+  ['Floorball', /\b(?:floorball|innebandy|unihockey)\b/i],
+  ['Pro Wrestling', /\b(?:pro wrestling|professional wrestling|wwe|aew|eve (?:\d+|riot)|tna (?:thursday night )?impact|tna wrestling|cmll)\b/i],
+  ['Handball', /\b(?:handball|handbold|ehf)\b/i],
+  ['Table Tennis', /\b(?:table tennis|ping pong|wtt contenders?)\b/i],
+  ['Badminton', /\b(?:badminton|bwf)\b/i],
+  ['Squash', /\b(?:squash|psa world tour)\b/i],
+  ['Futsal', /\bfutsal\b/i],
+  ['Water Polo', /\bwater polo\b/i],
+  ['Swimming', /\b(?:swimming|world aquatics swimming)\b/i],
+  ['Diving', /\b(?:springboard diving|platform diving|diving championships)\b/i],
+  ['Athletics', /\b(?:athletics|track and field|diamond league)\b/i],
+  ['Gymnastics', /\bgymnastics\b/i],
+  ['Softball', /\bsoftball\b/i],
+  ['Field Hockey', /\b(?:field hockey|fih pro league)\b/i],
+  ['Bandy', /\bbandy\b/i],
+  ['Billiards', /\b(?:billiards|nine ball|9 ball|mosconi cup)\b/i],
+  ['Padel', /\bpadel\b/i], ['Pickleball', /\bpickleball\b/i],
+  ['Surfing', /\bsurfing\b/i], ['Sailing', /\b(?:sailing|sailgp)\b/i],
+  ['Rowing', /\browing\b/i], ['Triathlon', /\btriathlon\b/i],
+  ['Esports', /\b(?:esports?|counter strike|league of legends|dota 2|valorant)\b/i]
+];
+function eventSportLabel(label) {
+  return detailSports.find(([, pattern]) => pattern.test(label))?.[0];
+}
+
+const teamAliases = new Map([
+  ['norge', 'norway'], ['norwegen', 'norway'], ['norwegia', 'norway'],
+  ['danmark', 'denmark'], ['czarnogora', 'montenegro'], ['mailand', 'milan'],
+  ['lillestrm sk', 'lillestrom sk'], ['nordsjlland', 'nordsjaelland']
+]);
+function classifiedTeam(name) {
+  const key = norm(name);
+  return teamAliases.get(key) || key;
+}
+
 function sportFrom(item, provider, cnc) {
   const artwork = item.poster || item.background;
   const posterCat = artwork ? query(artwork).get('cat') || '' : '';
@@ -70,6 +107,9 @@ function sportFrom(item, provider, cnc) {
   if (specialized) return specialized;
   const details = [namedCompetition, item.description].join(' ').toLowerCase();
   const all = `${category} ${details}`;
+  const sportLabel = eventSportLabel(all);
+  if (sportLabel === 'Pro Wrestling') return 'mma';
+  if (sportLabel) return 'other';
   const rugbyLabel = [category, item.league, item.competition, item.tournament, item.name, item.title,
     cnc?.eventInfo?.league, cnc?.eventInfo?.competition].join(' ').toLowerCase();
   if (!/\bhandball\b/.test(category) && /\brugby\b|\bsix nations\b/.test(rugbyLabel)) return 'rugby';
@@ -109,7 +149,7 @@ function eligibleEvent(sport, item, cnc, competition) {
   if (sport === 'football') return !EXCLUDED_FOOTBALL.test(label) && MAJOR_FOOTBALL.test(label);
   if (sport === 'tennis') return /grand slam|australian open|roland garros|french open|wimbledon|us open|\batp\b|\bwta\b|masters|davis cup|billie jean king cup|olympic/.test(label);
   if (sport === 'motorsport') return /formula ?1|\bf1\b|moto\s?gp|nascar|grand prix/.test(label) && !/formula ?2|formula ?3|\bf2\b|\bf3\b/.test(label);
-  if (sport === 'other') return !optionalSportFrom(label) && !/test match|soccer|football/.test(label);
+  if (sport === 'other') return Boolean(eventSportLabel(label)) || !optionalSportFrom(label) && !/test match|soccer|football/.test(label);
   return true;
 }
 function isPromo(item) {
@@ -131,15 +171,15 @@ function displayEventName(title, teamA, teamB) {
   if (teamA && teamB) return `${cleanName(teamA)} vs ${cleanName(teamB)}`;
   return cleanName(title) || 'Live sports event';
 }
-function cleanEventDescription(sport, competition, teamA, teamB) {
-  const sportName = SPORTS.find(x => x[0] === sport)?.[1] || 'Other Sports';
+function cleanEventDescription(sport, competition, teamA, teamB, sportLabel) {
+  const sportName = sportLabel || SPORTS.find(x => x[0] === sport)?.[1] || 'Other Sports';
   const lines = ['🔴 LIVE NOW', `Sport: ${sportName}`];
   if (competition) lines.push(`Competition: ${competition}`);
   if (teamA && teamB) lines.push(`Match: ${teamA} vs ${teamB}`);
   return lines.join('\n');
 }
 function isLeagueChannel(title, teamB) {
-  return !teamB && /^(?:nfl football|national football league)(?: (?:hd|fhd|uhd|4k))?$/.test(norm(title));
+  return !teamB && /^(?:nfl football|national football league|mlb network(?: presents(?: .*)?)?)(?: (?:hd|fhd|uhd|4k))?$/.test(norm(title));
 }
 function eventFrom(item, provider, filter = true, sportHint) {
   if (!item || isPromo(item)) return null;
@@ -179,22 +219,23 @@ function eventFrom(item, provider, filter = true, sportHint) {
     ? String(item.description || '').match(/^([^\r\n]+?)\s*·\s*Live now\b/i)?.[1]?.trim() || ''
     : '');
   const detectedSport = ARABIAN_SOCCER.test(soccerCompetition(competition)) ? 'soccer' : sportFrom(item, provider, cnc);
-  const sport = detectedSport === 'other' && sportHint ? sportHint : detectedSport;
-  if (filter && !eligibleEvent(sport, item, cnc, competition)) return null;
+  const sportLabel = eventSportLabel([title, competition, item.category, item.eventCat, info.eventCat, ...arr(item.genres), item.description].join(' '));
+  const sport = detectedSport === 'other' && !sportLabel && sportHint ? sportHint : detectedSport;
+  if (filter && !(sport === 'other' && sportLabel) && !eligibleEvent(sport, item, cnc, competition)) return null;
   const eventKey = [sport, norm(teamA), norm(teamB)].sort().join('|');
   return {
     id, provider, type: 'tv', name: ['mma', 'motorsport', 'boxing'].includes(sport) ? title || displayEventName('', teamA, teamB) : displayEventName(title, teamA, teamB),
     poster: item.poster || item.background, background: item.background || item.poster,
     landscapePoster: item.landscapePoster || (item.posterShape === 'landscape' ? item.poster : undefined),
-    description: cleanEventDescription(sport, competition, teamA, teamB),
-    competition, releaseInfo: 'LIVE', sport, teamA, teamB, eventKey,
+    description: cleanEventDescription(sport, competition, teamA, teamB, sportLabel),
+    competition, releaseInfo: 'LIVE', sport, sportLabel, teamA, teamB, eventKey,
     badgeA: publicBadge(poster?.get('teamAImg') || item.team1?.logo),
     badgeB: publicBadge(poster?.get('teamBImg') || item.team2?.logo),
     sourceIds: [{ provider, id }], raw: item
   };
 }
 function teamWords(label) {
-  const name = norm(label);
+  const name = classifiedTeam(label);
   return { name, words: new Set(name ? name.split(' ') : []) };
 }
 
@@ -240,7 +281,7 @@ function ufcCardNumber(event) {
 }
 
 function sameFixture(a, b, compare = similarity) {
-  if (a.sport !== b.sport) return false;
+  if (a.sport !== b.sport || (a.sportLabel && b.sportLabel && a.sportLabel !== b.sportLabel)) return false;
   if ((['winter', 'extreme'].includes(a.sport) || OPTIONAL_SPORT_IDS.has(a.sport)) && (!a.teamB || !b.teamB)) {
     const name = norm(a.name || a.title || a.teamA);
     return Boolean(name) && name === norm(b.name || b.title || b.teamA);
@@ -311,15 +352,16 @@ function mergeEvents(events, matchesFixture = fixtureComparator()) {
       if (!match.landscapePoster && e.landscapePoster) match.landscapePoster = e.landscapePoster;
       mergeBadges(match, e);
       if (!match.competition && e.competition) match.competition = e.competition;
+      if (!match.sportLabel && e.sportLabel) match.sportLabel = e.sportLabel;
       if (e.description && e.description.length > match.description.length) match.description = e.description;
     }
   }
-  for (const event of out) event.description = cleanEventDescription(event.sport, event.competition, event.teamA, event.teamB);
+  for (const event of out) event.description = cleanEventDescription(event.sport, event.competition, event.teamA, event.teamB, event.sportLabel);
   return out;
 }
 function b64url(text) { return btoa(unescape(encodeURIComponent(text))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, ''); }
 function unb64url(text) { const s = text.replace(/-/g, '+').replace(/_/g, '/'); return decodeURIComponent(escape(atob(s + '='.repeat((4 - s.length % 4) % 4)))); }
-function makeId(event) { return `sh_${b64url(JSON.stringify({ v: 1, sources: event.sourceIds, name: event.name, poster: event.poster, background: event.background, landscapePoster: event.landscapePoster, description: event.description, competition: event.competition, category: event.category, sport: event.sport, teamA: event.teamA, teamB: event.teamB, badgeA: event.badgeA, badgeB: event.badgeB, fallbackBadgeA: event.fallbackBadgeA, fallbackBadgeB: event.fallbackBadgeB, start: event.start, timeLabel: event.timeLabel, upcoming: event.upcoming }))}`; }
+function makeId(event) { return `sh_${b64url(JSON.stringify({ v: 1, sources: event.sourceIds, name: event.name, poster: event.poster, background: event.background, landscapePoster: event.landscapePoster, description: event.description, competition: event.competition, category: event.category, sport: event.sport, sportLabel: event.sportLabel, teamA: event.teamA, teamB: event.teamB, badgeA: event.badgeA, badgeB: event.badgeB, fallbackBadgeA: event.fallbackBadgeA, fallbackBadgeB: event.fallbackBadgeB, start: event.start, timeLabel: event.timeLabel, upcoming: event.upcoming }))}`; }
 function emptySport(sport) {
   const name = SPORTS.find(([id]) => id === sport)?.[1] || catalogs.find(catalog => catalog.id === sport)?.league;
   return name ? {
@@ -426,7 +468,7 @@ async function discoverLiveEvents(env, checkAllAddOnCards, checkScoreboard) {
       .filter(event => !/\b(?:network|channel)(?:\s+(?:HD|FHD|UHD|4K))?$/i.test(event.name))
       .map(({ raw, ...event }) => ({
         ...event, college: collegeGame({ ...event, raw }),
-        eligible: !checkScoreboard || eligibleEvent(event.sport, raw, decodeCnc(event.id), event.competition)
+        eligible: !checkScoreboard || (event.sport === 'other' && Boolean(event.sportLabel)) || eligibleEvent(event.sport, raw, decodeCnc(event.id), event.competition)
       }));
     if (!checkScoreboard) return cards;
     return [...cards, ...fallbackSources.map(({ teamA, teamB, source }) => ({
@@ -476,7 +518,33 @@ function indexKnownFixtures(fixtures, matchesFixture) {
   };
 }
 
-async function checkAddOnCards(events, known, env, previous, now, liveScoreboard, quick = false) {
+const easternBroadcastTime = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+});
+const isTnaImpact = event => /^(?:tna (?:thursday night )?impact|thursday night impact)(?: wrestling)?$/.test(norm(event.name));
+
+function isChannelFeed(stream) {
+  if (stream.isChannel === true || stream.channelName || stream.behaviorHints?.isChannel === true) return true;
+  const details = [stream.name, stream.title, stream.description].join('\n');
+  return /(?:^|\n)\s*📡\s*[^\n]+|(?:^|\n)\s*(?:tv channel|linear tv|channel feed|channel\s*:)\b|📺[^\n]+\bfeed\s*\d/i.test(details);
+}
+
+function broadcastWindow(event, now, posted, matchesFixture) {
+  if (isTnaImpact(event)) {
+    // AMC publishes Thursday 9–11 p.m. Eastern as its recurring Impact window.
+    const parts = Object.fromEntries(easternBroadcastTime.formatToParts(now).map(({ type, value }) => [type, value]));
+    const minutes = Number(parts.hour) * 60 + Number(parts.minute);
+    if (parts.weekday === 'Thu' && minutes >= 1260 && minutes < 1380) {
+      const minuteStart = now - now % 60_000;
+      return { start: minuteStart - (minutes - 1260) * 60_000, end: minuteStart + (1380 - minutes) * 60_000 };
+    }
+    return null;
+  }
+  return posted.find(fixture => fixture.start <= now && now < fixture.end
+    && (norm(fixture.name) === norm(event.name) || matchesFixture(fixture, event)));
+}
+
+async function checkAddOnCards(events, known, env, previous, now, liveScoreboard, quick, cacheOptions) {
   const covered = [], supplement = [];
   const scoreboard = new Map();
   const matchesFixture = fixtureComparator();
@@ -541,7 +609,9 @@ async function checkAddOnCards(events, known, env, previous, now, liveScoreboard
     record.attemptedAt = candidate.attemptedAt = now;
     try {
       const streams = await sourceStreams(record.source, env, 3000);
-      record.playableAt = streams.some(stream => streamLanguageAllowed(classifyLanguage(stream), preference)) ? now : 0;
+      const playable = streams.filter(stream => streamLanguageAllowed(classifyLanguage(stream), preference));
+      record.playableAt = playable.length ? now : 0;
+      record.channelOnly = playable.length > 0 && playable.every(isChannelFeed);
     } catch {
       // A timeout is inconclusive. Keep the previous confirmation until it expires.
     }
@@ -551,28 +621,38 @@ async function checkAddOnCards(events, known, env, previous, now, liveScoreboard
     await Promise.all(queue.slice(offset, offset + 6).map(candidate => checkSource(candidate, candidate.due[0])));
   }
   const retries = quick ? [] : queue.filter(candidate => candidate.due.length > 1
-    && ![...candidate.sources.values()].some(stillPlayable)).slice(0, 6);
+    && ![...candidate.sources.values()].some(record => stillPlayable(record) && !record.channelOnly)).slice(0, 6);
   await Promise.all(retries.map(candidate => checkSource(candidate, candidate.due[1])));
 
+  let posted;
   const currentChecks = [];
   const verified = [];
   for (const { key, event, sources, attemptedAt } of candidates) {
     if (attemptedAt) currentChecks.push([key, { attemptedAt, sources: [...sources] }]);
     const records = [...sources.values()];
     const working = records.filter(stillPlayable);
-    if (working.length) {
-      verified.push({
-        ...event,
-        sourceIds: [...working, ...records.filter(record => !stillPlayable(record))].map(record => record.source)
-      });
+    if (!working.length) continue;
+    const scheduledShow = isTnaImpact(event);
+    const needsWindow = scheduledShow || (working.every(record => record.channelOnly)
+      && !(event.scoreboard && isLiveFixture(event)));
+    if (needsWindow && !scheduledShow) {
+      posted ??= (await postedScheduleFixtures(undefined, cacheOptions).catch(() => [])).map(fixtureEvent);
     }
+    const window = needsWindow ? broadcastWindow(event, now, posted || [], matchesFixture) : null;
+    if (needsWindow && !window) continue;
+    verified.push({
+      ...event,
+      ...(window ? { broadcastStart: window.start, broadcastEnd: window.end } : {}),
+      sourceIds: [...working, ...records.filter(record => !stillPlayable(record))].map(record => record.source)
+    });
   }
   return { events: liveScoreboard ? verified : [...covered, ...verified], checks: currentChecks };
 }
 
 const pendingLiveRefreshes = new Map();
 
-async function discoveredLiveEvents(env, { cache, origin, waitUntil, waitForLiveChecks }, scheduleCached, knownFixtures, liveScoreboard, coldSchedule) {
+async function discoveredLiveEvents(env, cacheOptions, scheduleCached, knownFixtures, liveScoreboard, coldSchedule) {
+  const { cache, origin, waitUntil, waitForLiveChecks } = cacheOptions;
   if (!cache || !(env.AIOSTREAMS_MANIFEST_URL || env.NUVIO_MANIFEST_URL || env.CNC_MANIFEST_URL)) return [];
   const checkAllAddOnCards = Boolean(liveScoreboard) || env.SPORTHUB_CHECK_LIVE_ADDON_STREAMS === 'true';
   const settings = JSON.stringify([env.AIOSTREAMS_MANIFEST_URL, env.NUVIO_MANIFEST_URL, env.CNC_MANIFEST_URL,
@@ -581,7 +661,7 @@ async function discoveredLiveEvents(env, { cache, origin, waitUntil, waitForLive
     ...(waitForLiveChecks ? ['full-live'] : [])]);
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(settings)));
   const hash = [...digest].map(byte => byte.toString(16).padStart(2, '0')).join('');
-  const key = new Request(new URL('/.sportshub-cache/live-addons/v6/' + hash, origin));
+  const key = new Request(new URL('/.sportshub-cache/live-addons/v7/' + hash, origin));
   const previous = await Promise.resolve().then(() => cache.match(key))
     .then(response => response?.json()).catch(() => null);
   const now = Date.now();
@@ -595,7 +675,7 @@ async function discoveredLiveEvents(env, { cache, origin, waitUntil, waitForLive
       const quick = env.SPORTHUB_FAST_RESPONSES === 'true' && Boolean(liveScoreboard) && (!previous || coldSchedule);
       const discoveryEnv = quick ? { ...env, SPORTHUB_CATALOG_TIMEOUT_MS: 3000 } : env;
       const discovered = await discoverLiveEvents(discoveryEnv, checkAllAddOnCards, Boolean(liveScoreboard));
-      const snapshot = checkAllAddOnCards ? await checkAddOnCards(discovered, knownFixtures(), env, previous, now, liveScoreboard, quick)
+      const snapshot = checkAllAddOnCards ? await checkAddOnCards(discovered, knownFixtures(), env, previous, now, liveScoreboard, quick, cacheOptions)
         : { events: discovered };
       await cache.put(key, Response.json({ ...snapshot, refreshedAt: now }, {
         headers: { 'cache-control': 'public, max-age=180' }
@@ -646,7 +726,8 @@ async function providerDiagnostics(env) {
 }
 function fixtureEvent(fixture) {
   const sport = sportFrom({ category: fixture.category, competition: fixture.competition, title: fixture.title });
-  return { ...fixture, sport, name: displayEventName(fixture.title || fixture.teamA, fixture.teamA, fixture.teamB) };
+  const sportLabel = eventSportLabel([fixture.category, fixture.competition, fixture.title].join(' '));
+  return { ...fixture, sport, sportLabel, name: displayEventName(fixture.title || fixture.teamA, fixture.teamA, fixture.teamB) };
 }
 function matchesLeague(competition, leagueId) {
   const league = String(competition || '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim()
@@ -762,14 +843,14 @@ function scheduledEvents({ fixtures, isUpcoming, formatTime }, catalog, env, ava
       return {
         ...event, timeLabel, upcoming, sourceIds: [],
         description: upcoming
-          ? [`Starts: ${timeLabel}`, event.competition, event.name].filter(Boolean).join('\n')
-          : cleanEventDescription(event.sport, event.competition, event.teamA, event.teamB)
+          ? [`Starts: ${timeLabel}`, event.sportLabel && `Sport: ${event.sportLabel}`, event.competition, event.name].filter(Boolean).join('\n')
+          : cleanEventDescription(event.sport, event.competition, event.teamA, event.teamB, event.sportLabel)
       };
     });
 }
 function findFixture(event, fixtures, allowUnclassified = false, matchesFixture = sameFixture) {
   const matches = fixtures.filter(fixture => matchesFixture(
-    event.sport === 'other' && (allowUnclassified || ['CNC', 'STREMVERSE'].includes(event.provider)
+    event.sport === 'other' && !event.sportLabel && (allowUnclassified || ['CNC', 'STREMVERSE'].includes(event.provider)
       || (fixture.sport === 'football' && fixture.competition === 'NCAA Football'))
       ? { ...event, sport: fixture.sport } : event,
     fixture
@@ -876,7 +957,7 @@ function metaOf(e, origin, extension = 'svg') {
   const empty = isEmptySport(e);
   const wideArtwork = origin && `${origin}/artwork/wide/${id}.${extension}?style=scoreboard-v5`;
   const poster = wideArtwork || e.landscapePoster || e.poster || e.background;
-  const description = e.description || cleanEventDescription(e.sport, e.competition, e.teamA, e.teamB);
+  const description = e.description || cleanEventDescription(e.sport, e.competition, e.teamA, e.teamB, e.sportLabel);
   const subtitle = [sportName, e.upcoming ? e.timeLabel : 'LIVE NOW'].filter(Boolean).join(' · ');
   return {
     id, type: 'tv', name: e.name || displayEventName('', e.teamA, e.teamB),
@@ -980,9 +1061,11 @@ async function liveCatalogEvents(schedule, env, availableCatalogs, cacheOptions,
   const knownFixtures = () => known ??= schedule.fixtures.map(fixtureEvent);
   const checkScoreboard = env.SPORTHUB_CHECK_SCOREBOARD_STREAMS === 'true';
   const coldSchedule = env.SPORTHUB_FAST_RESPONSES === 'true' && schedule.partial && !schedule.cached;
-  const discovered = (await discoveredLiveEvents(env, cacheOptions, schedule.cached && !schedule.refreshing,
-    knownFixtures, checkScoreboard ? live : undefined, coldSchedule))
-    .filter(event => !isLeagueChannel(event.name, event.teamB));
+  const listings = await discoveredLiveEvents(env, cacheOptions, schedule.cached && !schedule.refreshing,
+    knownFixtures, checkScoreboard ? live : undefined, coldSchedule);
+  const checkedAt = Date.now();
+  const discovered = listings.filter(event => !isLeagueChannel(event.name, event.teamB)
+    && (!event.broadcastEnd || (event.broadcastStart <= checkedAt && checkedAt < event.broadcastEnd)));
   const enabled = new Set(availableCatalogs.map(row => row.sport));
   const enabledRows = new Set(availableCatalogs.map(row => row.id));
   const arabianSoccerEnabled = availableCatalogs.some(row => row.group === 'arabian_soccer');
@@ -990,7 +1073,7 @@ async function liveCatalogEvents(schedule, env, availableCatalogs, cacheOptions,
     return discovered.flatMap(event => {
       if (event.scoreboard) {
         const current = live.find(card => card.id === event.id);
-        return current ? [{ ...current, sourceIds: event.sourceIds }] : [];
+        return current ? [{ ...current, sourceIds: event.sourceIds, broadcastEnd: event.broadcastEnd }] : [];
       }
       return (env.SPORTHUB_HIDE_COLLEGE_GAMES !== 'true' || !event.college)
         && (!['winter', 'extreme'].includes(event.sport) || enabled.has(event.sport))
@@ -1020,7 +1103,7 @@ async function liveCatalogEvents(schedule, env, availableCatalogs, cacheOptions,
 
 function manifest(env = {}, rows = enabledCatalogs(env.SPORTHUB_CATALOGS)) {
   return {
-    id: 'community.sportshub.live', version: '0.4.7', name: env.SPORTHUB_HOSTED ? 'Sport-O-Hub' : 'SportsHub',
+    id: 'community.sportshub.live', version: '0.4.8', name: env.SPORTHUB_HOSTED ? 'Sport-O-Hub' : 'SportsHub',
     description: 'Live sports and today’s upcoming games, with configurable stream languages.',
     resources: ['catalog', 'meta', 'stream'], types: ['tv', 'series'], idPrefixes: ['sh_'],
     catalogs: rows.map(({ id, name, extra }) => ({ type: 'tv', id, name, extra })),
@@ -1034,12 +1117,15 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { headers: JSON_HEADERS });
     if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
     const hideEmptyLeagues = env.SPORTHUB_HIDE_EMPTY_LEAGUES === 'true';
+    const verifyLive = env.SPORTHUB_CHECK_SCOREBOARD_STREAMS === 'true';
+    const liveEnv = verifyLive ? { ...env, SPORTHUB_FAST_RESPONSES: 'false' } : env;
+    const liveOptions = { ...cacheOptions, waitForLiveChecks: verifyLive };
     if (url.pathname === '/manifest.json') {
       if (!hideEmptyLeagues) return json(manifest(env), 200, { 'cache-control': 'public, max-age=300' });
       const rows = enabledCatalogs(env.SPORTHUB_CATALOGS);
-      const schedule = await loadFixtures(env, fetchJson, cacheOptions);
+      const schedule = await loadFixtures(liveEnv, fetchJson, cacheOptions);
       const now = Date.now();
-      const live = await liveCatalogEvents(schedule, env, rows, cacheOptions, now);
+      const live = await liveCatalogEvents(schedule, liveEnv, rows, liveOptions, now);
       const upcoming = scheduledEvents(schedule, { id: 'upcoming_today' }, env, rows, now);
       const visible = rows.filter(row => !row.sport || live.some(event => matchesCatalog(event, row))
         || upcoming.some(event => matchesCatalog(event, row)));
@@ -1090,18 +1176,17 @@ export default {
       const catalog = availableCatalogs.find(candidate => candidate.id === catalogId);
       if (!catalog) return json({ error: 'Catalog not found' }, 404);
       const sport = catalog.sport;
-      const waitForLiveChecks = catalogId === 'live_now' && env.SPORTHUB_CHECK_SCOREBOARD_STREAMS === 'true';
-      const liveEnv = waitForLiveChecks ? { ...env, SPORTHUB_FAST_RESPONSES: 'false' } : env;
+      const includesLive = catalogId === 'live_now' || Boolean(sport);
       const [fixtureData, broadcasts] = await Promise.all([
-        loadFixtures(liveEnv, fetchJson, cacheOptions),
+        loadFixtures(includesLive ? liveEnv : env, fetchJson, cacheOptions),
         catalogId === 'upcoming_today' && String(env.SPORTHUB_POSTED_SCHEDULES) !== 'false'
           ? postedScheduleFixtures(undefined, cacheOptions) : []
       ]);
       const schedule = { ...fixtureData, fixtures: [...fixtureData.fixtures, ...broadcasts] };
       let events;
-      if (catalogId === 'live_now' || sport) {
+      if (includesLive) {
         const now = Date.now();
-        const live = await liveCatalogEvents(schedule, liveEnv, availableCatalogs, { ...cacheOptions, waitForLiveChecks }, now);
+        const live = await liveCatalogEvents(schedule, liveEnv, availableCatalogs, liveOptions, now);
         events = live.filter(event => matchesCatalog(event, catalog));
         if (sport) {
           const upcoming = scheduledEvents(schedule, { ...catalog, id: 'upcoming_today' }, env, availableCatalogs, now);
@@ -1111,7 +1196,7 @@ export default {
         events = scheduledEvents(schedule, catalog, env, availableCatalogs);
       }
       const metas = events.map(event => metaOf(event, publicBase || url.origin, artworkExtension));
-      if (waitForLiveChecks && !metas.length) {
+      if ((includesLive && verifyLive && !metas.length) || events.some(event => event.broadcastEnd)) {
         return json({ metas, cacheMaxAge: 0, staleRevalidate: 0, staleError: 0 }, 200, { 'cache-control': 'no-store' });
       }
       return json({ metas, cacheMaxAge: 15, staleRevalidate: 10, staleError: 30 }, 200, { 'cache-control': 'public, max-age=15' });

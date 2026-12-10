@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.8
+
+- Show the identified sport in Other Sports details, including handball, floorball, and table tennis. Route pro wrestling to Combat Sports.
+- Recognize translated team names so duplicate listings can share a card and keep their stream options.
+- Filter MLB Network programming out of live baseball listings.
+- Reuse the same verified live results for Live Now, sport catalogs, and the optional self-hosted manifest filter for empty rows.
+- When playable-stream verification is enabled, use broadcast windows for shows backed only by TV channel feeds. TNA iMPACT! follows its AMC window, and scoreboard-confirmed games can continue to use channel feeds.
+
 ## 0.4.7
 
 - Live Now waits for the full schedule and foreground playable-stream checks when scoreboard stream verification is enabled. Games without a confirmed playable stream stay hidden.
