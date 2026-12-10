@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.7
+
+- Live Now waits for the full schedule and foreground playable-stream checks when scoreboard stream verification is enabled. Games without a confirmed playable stream stay hidden.
+- Empty Live Now results use a short internal cache and ask the client to skip caching them.
+
 ## 0.4.6
 
 - Add an optional minimum stream resolution and a separate option to keep streams with unknown resolution.

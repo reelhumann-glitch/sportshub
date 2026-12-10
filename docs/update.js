@@ -1,4 +1,4 @@
-const currentRelease = '0.4.6';
+const currentRelease = '0.4.7';
 const repo = 'https://github.com/reelhumann-glitch/sportshub';
 const form = document.querySelector('#check-update');
 const input = document.querySelector('#worker-url');

@@ -1142,7 +1142,7 @@ test('fast stream lookup fetches known sources early and includes newly discover
   assert.deepEqual(diagnostics.map(({ provider, usable }) => [provider, usable]), [['Nuvio', 1], ['PenguPlay', 1]]);
 });
 
-test('fast Live Now can return a confirmed card on the initial partial schedule', async t => {
+test('Live Now returns confirmed cards on the first request even when fast responses are enabled', async t => {
   const fixtures = mockSchedule(t, []);
   const entries = new Map();
   const background = [];
@@ -1150,9 +1150,13 @@ test('fast Live Now can return a confirmed card on the initial partial schedule'
     const url = new URL(input);
     if (url.hostname !== 'fast-upstream.test') return fixtures(url);
     if (url.pathname.includes('/catalog/')) return Response.json({
-      metas: [{ id: 'known-live', name: 'LIVE: UFC 400: Smith vs Jones' }]
+      metas: [
+        { id: 'known-live', name: 'LIVE: UFC 400: Smith vs Jones' },
+        { id: 'no-stream', name: 'LIVE: UFC 401: Doe vs Brown' }
+      ]
     });
-    return Response.json({ streams: [{ name: 'English', url: 'https://video.test/known.mp4' }] });
+    return Response.json({ streams: url.pathname.includes('no-stream')
+      ? [] : [{ name: 'English', url: 'https://video.test/known.mp4' }] });
   });
   const response = await worker.fetch(new Request('https://fast-cold.test/catalog/tv/live_now.json'), {
     NUVIO_MANIFEST_URL: 'https://fast-upstream.test/manifest.json',

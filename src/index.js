@@ -572,20 +572,22 @@ async function checkAddOnCards(events, known, env, previous, now, liveScoreboard
 
 const pendingLiveRefreshes = new Map();
 
-async function discoveredLiveEvents(env, { cache, origin, waitUntil }, scheduleCached, knownFixtures, liveScoreboard, coldSchedule) {
+async function discoveredLiveEvents(env, { cache, origin, waitUntil, waitForLiveChecks }, scheduleCached, knownFixtures, liveScoreboard, coldSchedule) {
   if (!cache || !(env.AIOSTREAMS_MANIFEST_URL || env.NUVIO_MANIFEST_URL || env.CNC_MANIFEST_URL)) return [];
   const checkAllAddOnCards = Boolean(liveScoreboard) || env.SPORTHUB_CHECK_LIVE_ADDON_STREAMS === 'true';
   const settings = JSON.stringify([env.AIOSTREAMS_MANIFEST_URL, env.NUVIO_MANIFEST_URL, env.CNC_MANIFEST_URL,
     env.SPORTHUB_STREAM_LANGUAGES, checkAllAddOnCards, Boolean(liveScoreboard),
-    ...(env.FETCH_AIOSTREAMS ? [env.SPORTHUB_CATALOGS] : [])]);
+    ...(env.FETCH_AIOSTREAMS ? [env.SPORTHUB_CATALOGS] : []),
+    ...(waitForLiveChecks ? ['full-live'] : [])]);
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(settings)));
   const hash = [...digest].map(byte => byte.toString(16).padStart(2, '0')).join('');
   const key = new Request(new URL('/.sportshub-cache/live-addons/v6/' + hash, origin));
   const previous = await Promise.resolve().then(() => cache.match(key))
     .then(response => response?.json()).catch(() => null);
   const now = Date.now();
-  if (previous?.refreshedAt > now - (liveScoreboard ? 20_000 : 60_000)) return previous.events;
-  if (!scheduleCached && !coldSchedule) return previous?.refreshedAt > now - 180_000 ? previous.events : [];
+  const freshFor = waitForLiveChecks && !previous?.events?.length ? 5_000 : liveScoreboard ? 20_000 : 60_000;
+  if (previous?.refreshedAt > now - freshFor) return previous.events;
+  if (!scheduleCached && !coldSchedule && !waitForLiveChecks) return previous?.refreshedAt > now - 180_000 ? previous.events : [];
 
   let refresh = pendingLiveRefreshes.get(key.url);
   if (!refresh) {
@@ -602,7 +604,7 @@ async function discoveredLiveEvents(env, { cache, origin, waitUntil }, scheduleC
     })().finally(() => pendingLiveRefreshes.delete(key.url));
     pendingLiveRefreshes.set(key.url, refresh);
   }
-  if (liveScoreboard && previous && waitUntil) {
+  if (liveScoreboard && previous && waitUntil && !waitForLiveChecks) {
     waitUntil(refresh.catch(() => {}));
     return previous.events;
   }
@@ -1018,7 +1020,7 @@ async function liveCatalogEvents(schedule, env, availableCatalogs, cacheOptions,
 
 function manifest(env = {}, rows = enabledCatalogs(env.SPORTHUB_CATALOGS)) {
   return {
-    id: 'community.sportshub.live', version: '0.4.6', name: env.SPORTHUB_HOSTED ? 'Sport-O-Hub' : 'SportsHub',
+    id: 'community.sportshub.live', version: '0.4.7', name: env.SPORTHUB_HOSTED ? 'Sport-O-Hub' : 'SportsHub',
     description: 'Live sports and today’s upcoming games, with configurable stream languages.',
     resources: ['catalog', 'meta', 'stream'], types: ['tv', 'series'], idPrefixes: ['sh_'],
     catalogs: rows.map(({ id, name, extra }) => ({ type: 'tv', id, name, extra })),
@@ -1088,8 +1090,10 @@ export default {
       const catalog = availableCatalogs.find(candidate => candidate.id === catalogId);
       if (!catalog) return json({ error: 'Catalog not found' }, 404);
       const sport = catalog.sport;
+      const waitForLiveChecks = catalogId === 'live_now' && env.SPORTHUB_CHECK_SCOREBOARD_STREAMS === 'true';
+      const liveEnv = waitForLiveChecks ? { ...env, SPORTHUB_FAST_RESPONSES: 'false' } : env;
       const [fixtureData, broadcasts] = await Promise.all([
-        loadFixtures(env, fetchJson, cacheOptions),
+        loadFixtures(liveEnv, fetchJson, cacheOptions),
         catalogId === 'upcoming_today' && String(env.SPORTHUB_POSTED_SCHEDULES) !== 'false'
           ? postedScheduleFixtures(undefined, cacheOptions) : []
       ]);
@@ -1097,7 +1101,7 @@ export default {
       let events;
       if (catalogId === 'live_now' || sport) {
         const now = Date.now();
-        const live = await liveCatalogEvents(schedule, env, availableCatalogs, cacheOptions, now);
+        const live = await liveCatalogEvents(schedule, liveEnv, availableCatalogs, { ...cacheOptions, waitForLiveChecks }, now);
         events = live.filter(event => matchesCatalog(event, catalog));
         if (sport) {
           const upcoming = scheduledEvents(schedule, { ...catalog, id: 'upcoming_today' }, env, availableCatalogs, now);
@@ -1107,6 +1111,9 @@ export default {
         events = scheduledEvents(schedule, catalog, env, availableCatalogs);
       }
       const metas = events.map(event => metaOf(event, publicBase || url.origin, artworkExtension));
+      if (waitForLiveChecks && !metas.length) {
+        return json({ metas, cacheMaxAge: 0, staleRevalidate: 0, staleError: 0 }, 200, { 'cache-control': 'no-store' });
+      }
       return json({ metas, cacheMaxAge: 15, staleRevalidate: 10, staleError: 30 }, 200, { 'cache-control': 'public, max-age=15' });
     }
     const metaMatch = url.pathname.match(/^\/meta\/(tv|series)\/(sh_[^/]+)\.json$/);
