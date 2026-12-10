@@ -9,6 +9,11 @@ function addTimeZone(zone) {
 }
 for (const zone of ['UTC', ...availableZones]) addTimeZone(zone);
 
+const resolutionPicker = document.querySelector('#minimum-resolution');
+const keepUnknownResolution = document.querySelector('#keep-unknown-resolution');
+const syncResolution = () => { keepUnknownResolution.disabled = resolutionPicker.value === '0'; };
+resolutionPicker.addEventListener('change', syncResolution);
+syncResolution();
 const clockFormatPicker = document.querySelector('#clock-format');
 const form = document.querySelector('#profile');
 const rowList = document.querySelector('#catalogs');
@@ -116,7 +121,8 @@ form.addEventListener('submit', async event => {
   announce(manageToken ? 'Saving your profile…' : 'Checking your AIOStreams link…');
   try {
     const profile = await api('/api/profile', manageToken ? 'PUT' : 'POST', {
-      manifestUrl: manifest.value.trim(), catalogs, streamLanguages, timeZone: timeZonePicker.value, clockFormat: clockFormatPicker.value
+      manifestUrl: manifest.value.trim(), catalogs, streamLanguages, timeZone: timeZonePicker.value, clockFormat: clockFormatPicker.value,
+      streamResolution: resolutionPicker.value + (!keepUnknownResolution.disabled && keepUnknownResolution.checked ? ',unknown' : '')
     });
     if (profile.manageUrl) {
       const hash = new URL(profile.manageUrl).hash;
@@ -179,6 +185,10 @@ try {
     addTimeZone(profile.timeZone || 'America/New_York');
     timeZonePicker.value = profile.timeZone || 'America/New_York';
     clockFormatPicker.value = profile.clockFormat || '12';
+    const [minimum, unknown] = (profile.streamResolution || '0').split(',');
+    resolutionPicker.value = minimum;
+    keepUnknownResolution.checked = minimum === '0' || unknown === 'unknown';
+    syncResolution();
   } else {
     renderRows(rows, new Set(['live_now', 'upcoming_today']));
     renderLanguages(languages, 'preferred');

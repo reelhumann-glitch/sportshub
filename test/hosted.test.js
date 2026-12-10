@@ -22,6 +22,7 @@ test('hosted profiles isolate credentials and keep the same install URL through 
   database.exec(readFileSync(new URL('../hosted/migrations/0003_first_catalog_at.sql', import.meta.url), 'utf8'));
   database.exec(readFileSync(new URL('../hosted/migrations/0004_time_zone.sql', import.meta.url), 'utf8'));
   database.exec(readFileSync(new URL('../hosted/migrations/0005_clock_format.sql', import.meta.url), 'utf8'));
+  database.exec(readFileSync(new URL('../hosted/migrations/0006_stream_resolution.sql', import.meta.url), 'utf8'));
   const pending = [];
   const context = { waitUntil: task => pending.push(task) };
   const env = {
@@ -86,6 +87,7 @@ test('hosted profiles isolate credentials and keep the same install URL through 
     assert.notEqual(first.installUrl, second.installUrl);
     assert.equal(first.timeZone, 'America/New_York');
     assert.equal(first.clockFormat, '12');
+    assert.equal(first.streamResolution, '0');
     const firstCatalog = first.installUrl.replace('/manifest.json', '/catalog/tv/live_now.json');
     assert.equal((await send(first.installUrl)).status, 200);
     assert.equal((await send(firstCatalog.replace('live_now', 'missing'))).status, 404);

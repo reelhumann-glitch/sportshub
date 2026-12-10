@@ -32,7 +32,7 @@ test('selected league catalogs stay grouped and separate the basketball competit
   assert.deepEqual(await get('league_wnba'), ['Seattle vs Phoenix']);
   assert.deepEqual(await get('league_ncaa_basketball'), ['Duke vs Kansas']);
   assert.equal((await worker.fetch(new Request('https://x/catalog/tv/sport_basketball.json'), env)).status, 404);
-  assert.deepEqual(await get('league_pwhl'), ['No games today']);
+  assert.deepEqual(await get('league_pwhl'), []);
 });
 
 test('empty leagues are omitted and reappear on the next manifest request when games are listed', async t => {
@@ -290,7 +290,7 @@ test('the optional sports have dedicated rows and scoreboard artwork and stay ou
 
   assert.ok(rowIds.every(id => !manifest().catalogs.some(row => row.id === id)));
   assert.ok(rowIds.every(id => manifest(env).catalogs.some(row => row.id === id)));
-  assert.deepEqual((await (await get('/catalog/tv/sport_other.json')).json()).metas.map(card => card.name), ['No games today']);
+  assert.deepEqual((await (await get('/catalog/tv/sport_other.json')).json()).metas.map(card => card.name), []);
   for (const [index, [id, label]] of optionalSports.entries()) {
     const providerEvent = eventFrom(live(examples[index], label), 'NUVIO');
     assert.equal(providerEvent.sport, id);
@@ -317,7 +317,7 @@ test('Rugby and Volleyball have separate live rows while Other Sports excludes t
     SPORTHUB_CATALOGS: 'live_now,sport_rugby,sport_other,sport_volleyball' };
   const get = id => worker.fetch(new Request('https://x/catalog/tv/' + id + '.json'), env);
   assert.deepEqual((await (await get('sport_rugby')).json()).metas.map(e => e.name), ['Ireland vs France']);
-  assert.deepEqual((await (await get('sport_other')).json()).metas.map(e => e.name), ['No games today']);
+  assert.deepEqual((await (await get('sport_other')).json()).metas.map(e => e.name), []);
   assert.deepEqual((await (await get('sport_volleyball')).json()).metas.map(e => e.name), ['A vs B', 'C vs D']);
   assert.deepEqual((await (await get('live_now')).json()).metas.map(e => e.name), ['Ireland vs France', 'A vs B', 'C vs D']);
   assert.equal((await get('playfy_highlights')).status, 404);
@@ -514,14 +514,7 @@ test('Upcoming Today includes tomorrow UTC games that start tonight in Toronto',
   assert.match(event.releaseInfo, /^Basketball · .*7:30/);
   const catalog = async id => (await (await worker.fetch(new Request(`https://x/catalog/tv/${id}.json`), {})).json()).metas;
   assert.deepEqual((await catalog('sport_basketball')).map(game => game.id), [event.id]);
-  const [empty] = await catalog('sport_hockey');
-  assert.equal(empty.name, 'No games today');
-  assert.equal(empty.releaseInfo, 'No games today');
-  assert.match(await (await worker.fetch(new Request(empty.poster), {})).text(), /No games today/);
-  const { meta: emptyMeta } = await (await worker.fetch(new Request(`https://x/meta/tv/${empty.id}.json`), {})).json();
-  assert.equal(emptyMeta.id, empty.id);
-  const { streams: emptyStreams } = await (await worker.fetch(new Request(`https://x/stream/tv/${empty.id}.json`), {})).json();
-  assert.deepEqual(emptyStreams, []);
+  assert.deepEqual(await catalog('sport_hockey'), []);
   assert.deepEqual(await catalog('live_now'), []);
   const response = await worker.fetch(new Request(event.poster), {});
   assert.match(response.headers.get('content-type'), /image\/svg/);
@@ -586,7 +579,7 @@ test('provider diagnostics report coverage and failures without exposing configu
   });
 });
 const live=(name,category,description='Status: LIVE NOW')=>({id:`nuvio_${name}`,name:`🔴 LIVE: ${name}`,genres:[category],poster:`https://x/match?cat=${category}&st=live`,releaseInfo:'LIVE',description,cast:name.split(' vs ')});
-test('exact final categories in user order',()=>assert.deepEqual(manifest().catalogs.map(c=>c.id),['live_now','upcoming_today','sport_soccer','sport_football','sport_basketball','sport_hockey','sport_baseball','sport_mma','sport_tennis','sport_motorsport','sport_rugby','sport_other','sport_winter','sport_extreme','sport_soccer_lower']));
+test('exact final categories in user order',()=>assert.deepEqual(manifest().catalogs.map(c=>c.id),['live_now','upcoming_today','sport_soccer','sport_football','sport_basketball','sport_hockey','sport_baseball','sport_mma','sport_tennis','sport_motorsport','sport_rugby','sport_other','sport_winter','sport_extreme']));
 test('major soccer accepted and obscure soccer rejected',()=>{assert.equal(eventFrom(live('Arsenal vs Chelsea','football','League: Premier League\nStatus: LIVE NOW'),'NUVIO').sport,'soccer');assert.equal(eventFrom(live('Village FC vs Town FC','football'),'NUVIO'),null)});
 test('the NFL Football channel is excluded while NFL matchups are kept', () => {
   assert.equal(eventFrom(live('NFL Football', 'NFL'), 'NUVIO'), null);
@@ -658,10 +651,12 @@ test('the standard extra sports have separate rows and opt-outs also apply to mi
     return { status: response.status, cards: (await response.json()).metas?.map(card => card.name) };
   };
   assert.deepEqual((await get('sport_soccer')).cards, ['Arsenal vs Chelsea']);
-  assert.deepEqual((await get('sport_soccer_lower')).cards, ['Norwich vs Watford']);
+  const migrated = 'live_now,upcoming_today,sport_soccer,sport_winter,sport_extreme,sport_soccer_lower';
+  assert.equal((await get('sport_soccer_lower', migrated)).status, 404);
+  assert.deepEqual((await get('league_efl_championship', migrated)).cards, ['Norwich vs Watford']);
   assert.deepEqual((await get('sport_winter')).cards, ['World Cup Snowboard Cross']);
   assert.deepEqual((await get('sport_extreme')).cards, ['BMX Freestyle Final']);
-  assert.deepEqual((await get('live_now')).cards, ['Arsenal vs Chelsea', 'Norwich vs Watford', 'World Cup Snowboard Cross']);
+  assert.deepEqual((await get('live_now', migrated)).cards, ['Arsenal vs Chelsea', 'Norwich vs Watford', 'World Cup Snowboard Cross']);
   assert.deepEqual((await get('upcoming_today')).cards, ['BMX Freestyle Final']);
   assert.ok(fetch.mock.calls.some(({ arguments: [input] }) => new URL(input).searchParams.get('s') === 'Skiing'));
   assert.ok(fetch.mock.calls.some(({ arguments: [input] }) => new URL(input).searchParams.get('s') === 'Extreme Sports'));
@@ -1237,4 +1232,15 @@ test('quality-first ordering keeps English above unknown and higher resolution a
   const streams = await rankStreams(candidates, { qualityFirst: true });
   assert.deepEqual(streams.map(stream => new URL(stream.url).pathname), ['/hd.mp4', '/dual.mp4', '/quality-order-720.m3u8', '/uhd.mp4']);
   assert.match(streams[2].name, /720p.*Verified/);
+});
+
+test('optional resolution floor handles unknown streams independently', async () => {
+  const candidates = [
+    { stream: { url: 'https://video.test/low.mp4', title: '480p' }, provider: 'test' },
+    { stream: { url: 'https://video.test/hd.mp4', title: '720p' }, provider: 'test' },
+    { stream: { url: 'https://video.test/unknown.mp4' }, provider: 'test' }
+  ];
+  const get = async keepUnknown => (await rankStreams(candidates, { minimumHeight: 720, keepUnknown })).map(s => s.url);
+  assert.deepEqual(await get(true), ['https://video.test/hd.mp4', 'https://video.test/unknown.mp4']);
+  assert.deepEqual(await get(false), ['https://video.test/hd.mp4']);
 });

@@ -148,6 +148,13 @@ $('#worker-url').addEventListener('input', () => { $('#manifest-preview').textCo
 $('[data-copy=template]').addEventListener('click', () => copy(templateUrl, 'Template URL copied.'));
 $('[data-copy=catalogs]').addEventListener('click', () => copy($('#catalog-value').value, 'Catalog value copied.'));
 $('[data-copy=clock-format]').addEventListener('click', () => copy($('#clock-format').value, 'Clock format copied.'));
+const resolutionPicker = $('#minimum-resolution');
+const keepUnknownResolution = $('#keep-unknown-resolution');
+const syncResolution = () => { keepUnknownResolution.disabled = resolutionPicker.value === '0'; };
+resolutionPicker.addEventListener('change', syncResolution);
+syncResolution();
+$('[data-copy=resolution]').addEventListener('click', () => copy(resolutionPicker.value
+  + (!keepUnknownResolution.disabled && keepUnknownResolution.checked ? ',unknown' : ''), 'Resolution setting copied.'));
 $('[data-copy=timezone]').addEventListener('click', () => copy(timeZonePicker.value, 'Time zone copied.'));
 $('[data-copy=language]').addEventListener('click', () => copy($('#language-value').value, 'Language setting copied.'));
 $('[data-copy=manifest]').addEventListener('click', () => copy(manifestLink(), 'Install link copied.'));

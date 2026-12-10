@@ -135,7 +135,7 @@ function firstPerProvider(entries) {
   return [...first, ...remaining];
 }
 
-export async function rankStreams(candidates, { preferEnglish = true, quick = false, qualityFirst = false } = {}) {
+export async function rankStreams(candidates, { preferEnglish = true, quick = false, qualityFirst = false, minimumHeight = 0, keepUnknown = true } = {}) {
   const entries = candidates.map(candidate => ({
     ...candidate,
     languageRank: Number(candidate.language === 'english' || candidate.language === 'other')
@@ -189,7 +189,8 @@ export async function rankStreams(candidates, { preferEnglish = true, quick = fa
     || b.quality.height - a.quality.height
     || verifiedOrder(a, b)
     || b.quality.bitrate - a.quality.bitrate;
-  const ranked = entries.filter(entry => entry.state !== 'dead')
+  const ranked = entries.filter(entry => entry.state !== 'dead'
+    && (entry.quality.height ? entry.quality.height >= minimumHeight : keepUnknown))
     .sort(qualityFirst ? rankByQuality : (a, b) => verifiedOrder(a, b) || compareQuality(a, b));
   const ordered = [];
   if (qualityFirst) {

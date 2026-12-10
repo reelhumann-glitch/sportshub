@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sport-O-Hub Hosted Beta</title>
   <link rel="stylesheet" href="/setup.css">
-  <script type="module" src="/setup.js?v=clock-format"></script>
+  <script type="module" src="/setup.js?v=resolution"></script>
 </head>
 <body>
   <main>
@@ -50,6 +50,16 @@
       </select>
       <h2>Catalogs</h2>
       <div id="catalogs"></div>
+      <h2>Stream resolution</h2>
+      <label for="minimum-resolution">Minimum stream resolution</label>
+      <select id="minimum-resolution">
+        <option value="0">No minimum</option>
+        <option value="720">720p</option>
+        <option value="1080">1080p</option>
+        <option value="1440">1440p</option>
+        <option value="2160">2160p (4K)</option>
+      </select>
+      <label><input type="checkbox" id="keep-unknown-resolution" checked> Keep streams with unknown resolution</label>
       <h2 id="languages-title">Stream languages</h2>
       <fieldset class="language-modes" aria-labelledby="languages-title">
         <label><input type="radio" name="language-mode" value="preferred" checked> English preferred</label>

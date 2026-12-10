@@ -1,4 +1,4 @@
-# SportsHub 0.4.5
+# SportsHub 0.4.6
 
 ![Sport-O-Hub](assets/sport-o-hub.png)
 
@@ -12,7 +12,7 @@ Sport-O-Hub brings live games, upcoming fixtures, and matchup artwork to Nuvio. 
 
 The wizard guides you through AIOStreams setup, optional catalog selection, Cloudflare deployment, and installation in Nuvio.
 
-See the [0.4.5 changelog](CHANGELOG.md) and [hosted deployment instructions](hosted/README.md).
+See the [0.4.6 changelog](CHANGELOG.md) and [hosted deployment instructions](hosted/README.md).
 
 <details>
 <summary>Manual browser setup and troubleshooting</summary>
@@ -94,3 +94,5 @@ Successful TheSportsDB pages are cached separately for 20 minutes. Sport-O-Hub f
 For local development, copy `dev.vars.example` to `.dev.vars`, add your AIOStreams manifest URL, and run `npm run dev`. The included Atkinson Hyperlegible Next font license is in `assets/OFL.txt`.
 
 </details>
+
+German league fixture data from [OpenLigaDB](https://www.openligadb.de/) is licensed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).

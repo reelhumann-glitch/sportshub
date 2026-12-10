@@ -1,7 +1,7 @@
 import { loadFixtures, postedScheduleFixtures, detailsBackground, eventPoster, matchupPoster, promotionArtwork, publicBadge, scoreboardPoster } from './fixtures.js';
 import { rankStreams } from './stream-quality.js';
 import { classifyLanguage, streamLanguageAllowed } from './stream-language.js';
-import { catalogs, enabledCatalogs, optionalSports, sports } from '../docs/catalogs.js';
+import { catalogs, enabledCatalogs, lowerSoccerLeagues, optionalSports, sports, uefaSoccerLeagues } from '../docs/catalogs.js';
 
 const SPORTS = sports.map(([id, name]) => [id, name]);
 const OPTIONAL_SPORT_IDS = new Set(optionalSports.map(([id]) => id));
@@ -92,17 +92,18 @@ const MAJOR_FOOTBALL = /\bnfl\b|national football league|\bncaa\b|college footba
 const EXCLUDED_BASKETBALL = /euroleague|eurocup|\bfiba\b|\bacb\b|liga endesa|\bnbl\b|\bcba\b|\bbl\b|\blnb\b|\bleg[a]? basket\b|\bgleague\b|g league|development league|high school|\bu\s?1[6789]\b|under[- ]?1[6789]/;
 const EXCLUDED_FOOTBALL = /\bcfl\b|canadian football|\b(xfl|ufl|usfl)\b|european league of football|\belf\b|arena football|indoor football|high school|\bfcs\b|division ii|division iii/;
 const TOP_SOCCER = /^(?:(?:english |england )?premier league|epl|(?:spanish |spain )?la ?liga|(?:italian |italy )?serie a|(?:german |germany )?bundesliga|(?:french |france )?ligue 1|(?:english )?fa cup|copa del rey|dfb pokal|coppa italia|coupe de france|(?:uefa )?(?:champions league|europa league|european championship|euro(?: 20\d{2})?)|(?:fifa )?(?:world cup|club world cup)(?: 20\d{2})?|(?:conmebol )?(?:copa america|copa libertadores))$/;
-const LOWER_SOCCER = /^(?:(?:english |england |efl |sky bet )*(?:league (?:one|two|1|2)|(?:league )?championship|national league(?: north| south)?)|(?:german |germany )?(?:2 bundesliga|bundesliga 2|3 liga)|(?:italian |italy )?serie [bc]|(?:spanish |spain )?(?:la liga 2|laliga 2|segunda division)|(?:french |france )?ligue 2|(?:dutch |netherlands )?eerste divisie|(?:portuguese |portugal )?liga portugal 2|scottish championship)$/;
 const soccerCompetition = competition => String(competition || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const ARABIAN_SOCCER = /^(?:saudi (?:arabian )?(?:pro(?:fessional)? league|premier league|first division(?: league)?|division 1)|roshn (?:saudi )?league|yelo league|(?:qatar(?:i)? )?(?:qatar stars league|stars league|doha bank stars league|qsl)|uae (?:pro league|arabian gulf league|adnoc pro league|first division league)|adnoc pro league|arabian gulf league|kuwait(?:i)? (?:premier league|pro league)|omani? (?:professional league|professional league football|league)|bahrain(?:i)? (?:premier league|first division league)|yemen(?:i)? (?:league|first division(?: league)?))$/;
 const isArabianSoccer = event => event.sport === 'soccer' && ARABIAN_SOCCER.test(soccerCompetition(event.competition));
-const isLowerSoccer = event => event.sport === 'soccer' && LOWER_SOCCER.test(soccerCompetition(event.competition));
+const lowerSoccerLeague = competition => lowerSoccerLeagues.find(([, , pattern]) => pattern.test(competition));
+const isLowerSoccer = event => event.sport === 'soccer' && !!lowerSoccerLeague(soccerCompetition(event.competition));
+const isUefaSoccer = competition => uefaSoccerLeagues.some(([, , pattern]) => pattern.test(competition));
 function eligibleEvent(sport, item, cnc, competition) {
   const info = cnc?.eventInfo || {};
   const label = [competition,item.category,item.league,item.tournament,item.competition,item.eventCat,info.eventCat,info.eventName,item.name,item.title,item.description].join(' ').toLowerCase();
   if (sport === 'soccer') {
     const league = soccerCompetition(competition);
-    return TOP_SOCCER.test(league) || LOWER_SOCCER.test(league) || ARABIAN_SOCCER.test(league);
+    return TOP_SOCCER.test(league) || lowerSoccerLeague(league) || isUefaSoccer(league) || ARABIAN_SOCCER.test(league);
   }
   if (sport === 'basketball') return !EXCLUDED_BASKETBALL.test(label) && MAJOR_BASKETBALL.test(label);
   if (sport === 'football') return !EXCLUDED_FOOTBALL.test(label) && MAJOR_FOOTBALL.test(label);
@@ -682,7 +683,10 @@ const leagueLabels = {
 };
 function matchesCatalog(event, catalog) {
   if (catalog.sport && event.sport !== catalog.sport) return false;
-  if (catalog.group === 'lower_soccer') return isLowerSoccer(event);
+  if (catalog.sport === 'soccer' && catalog.league) {
+    const tagged = [...lowerSoccerLeagues, ...uefaSoccerLeagues].find(([key]) => catalog.id === 'league_' + key);
+    if (tagged) return tagged[2].test(soccerCompetition(event.competition));
+  }
   if (catalog.group === 'arabian_soccer') return isArabianSoccer(event);
   if (catalog.id === 'sport_soccer' && (isLowerSoccer(event) || isArabianSoccer(event))) return false;
   if (!catalog.league || matchesLeague(event.competition, catalog.league)) return true;
@@ -712,13 +716,13 @@ function isAwaitingLiveStatus(event, now) {
     && /^(?:scheduled|not started|ns|pre|)$/i.test(fixtureStatus(event));
 }
 function scheduledEvents({ fixtures, isUpcoming, formatTime }, catalog, env, availableCatalogs, now = Date.now()) {
-  const priority = ['pwhl', 'espn', 'motogp', 'sportsdb', 'apisports', 'whatson'];
+  const priority = ['pwhl', 'espn', 'openligadb', 'motogp', 'sportsdb', 'apisports', 'whatson'];
   const enabled = new Set(availableCatalogs.map(row => row.sport));
-  const lowerSoccerEnabled = availableCatalogs.some(row => row.group === 'lower_soccer');
+  const enabledRows = new Set(availableCatalogs.map(row => row.id));
   const arabianSoccerEnabled = availableCatalogs.some(row => row.group === 'arabian_soccer');
   const candidates = fixtures.filter(fixture => fixture.provider !== 'whatson' || isUpcoming(fixture)).map(fixtureEvent)
     .filter(event => matchesCatalog(event, catalog) && eligibleEvent(event.sport, event, null, event.competition)
-      && (!isLowerSoccer(event) || lowerSoccerEnabled) && (!isArabianSoccer(event) || arabianSoccerEnabled)
+      && (!isLowerSoccer(event) || enabledRows.has('league_' + lowerSoccerLeague(soccerCompetition(event.competition))[0])) && (!isArabianSoccer(event) || arabianSoccerEnabled)
       && (!['winter', 'extreme'].includes(event.sport) || enabled.has(event.sport))
       && (env.SPORTHUB_HIDE_COLLEGE_GAMES !== 'true' || !collegeGame(event)))
     .sort((a, b) => priority.indexOf(a.provider) - priority.indexOf(b.provider) || a.start - b.start);
@@ -960,7 +964,12 @@ async function fetchStreams(sourceIds, env, diagnostics, timeout = 12000, preloa
   // The preferred mode ranks English first without filtering other languages.
   const chosenLanguages = preference.split(',').map(code => code.trim());
   const preferEnglish = !preference || ['preferred', 'english', 'en'].some(code => chosenLanguages.includes(code));
-  return rankStreams(preferred, { preferEnglish, qualityFirst: true, quick: env.SPORTHUB_FAST_RESPONSES === 'true' });
+  const [minimum, unknown] = String(env.SPORTHUB_MIN_STREAM_RESOLUTION || '').split(',');
+  const minimumHeight = ['720', '1080', '1440', '2160'].includes(minimum) ? Number(minimum) : 0;
+  return rankStreams(preferred, {
+    preferEnglish, qualityFirst: true, quick: env.SPORTHUB_FAST_RESPONSES === 'true',
+    minimumHeight, keepUnknown: !minimumHeight || unknown === 'unknown'
+  });
 }
 async function liveCatalogEvents(schedule, env, availableCatalogs, cacheOptions, now) {
   const live = scheduledEvents(schedule, { id: 'live_now' }, env, availableCatalogs, now)
@@ -973,7 +982,7 @@ async function liveCatalogEvents(schedule, env, availableCatalogs, cacheOptions,
     knownFixtures, checkScoreboard ? live : undefined, coldSchedule))
     .filter(event => !isLeagueChannel(event.name, event.teamB));
   const enabled = new Set(availableCatalogs.map(row => row.sport));
-  const lowerSoccerEnabled = availableCatalogs.some(row => row.group === 'lower_soccer');
+  const enabledRows = new Set(availableCatalogs.map(row => row.id));
   const arabianSoccerEnabled = availableCatalogs.some(row => row.group === 'arabian_soccer');
   if (checkScoreboard) {
     return discovered.flatMap(event => {
@@ -983,7 +992,7 @@ async function liveCatalogEvents(schedule, env, availableCatalogs, cacheOptions,
       }
       return (env.SPORTHUB_HIDE_COLLEGE_GAMES !== 'true' || !event.college)
         && (!['winter', 'extreme'].includes(event.sport) || enabled.has(event.sport))
-        && (!isLowerSoccer(event) || lowerSoccerEnabled) && (!isArabianSoccer(event) || arabianSoccerEnabled) ? [event] : [];
+        && (!isLowerSoccer(event) || enabledRows.has('league_' + lowerSoccerLeague(soccerCompetition(event.competition))[0])) && (!isArabianSoccer(event) || arabianSoccerEnabled) ? [event] : [];
     });
   }
   if (!discovered.length) return live;
@@ -999,7 +1008,7 @@ async function liveCatalogEvents(schedule, env, availableCatalogs, cacheOptions,
     }
     if ((env.SPORTHUB_HIDE_COLLEGE_GAMES !== 'true' || !event.college)
         && (!['winter', 'extreme'].includes(event.sport) || enabled.has(event.sport))
-        && (!isLowerSoccer(event) || lowerSoccerEnabled) && (!isArabianSoccer(event) || arabianSoccerEnabled)
+        && (!isLowerSoccer(event) || enabledRows.has('league_' + lowerSoccerLeague(soccerCompetition(event.competition))[0])) && (!isArabianSoccer(event) || arabianSoccerEnabled)
         && (event.sport === 'other' || !fixtures.some(candidate => sameFixture(event, candidate)))) {
       supplements.push(event);
     }
@@ -1009,7 +1018,7 @@ async function liveCatalogEvents(schedule, env, availableCatalogs, cacheOptions,
 
 function manifest(env = {}, rows = enabledCatalogs(env.SPORTHUB_CATALOGS)) {
   return {
-    id: 'community.sportshub.live', version: '0.4.5', name: env.SPORTHUB_HOSTED ? 'Sport-O-Hub' : 'SportsHub',
+    id: 'community.sportshub.live', version: '0.4.6', name: env.SPORTHUB_HOSTED ? 'Sport-O-Hub' : 'SportsHub',
     description: 'Live sports and today’s upcoming games, with configurable stream languages.',
     resources: ['catalog', 'meta', 'stream'], types: ['tv', 'series'], idPrefixes: ['sh_'],
     catalogs: rows.map(({ id, name, extra }) => ({ type: 'tv', id, name, extra })),
@@ -1030,7 +1039,7 @@ export default {
       const now = Date.now();
       const live = await liveCatalogEvents(schedule, env, rows, cacheOptions, now);
       const upcoming = scheduledEvents(schedule, { id: 'upcoming_today' }, env, rows, now);
-      const visible = rows.filter(row => !row.league || live.some(event => matchesCatalog(event, row))
+      const visible = rows.filter(row => !row.sport || live.some(event => matchesCatalog(event, row))
         || upcoming.some(event => matchesCatalog(event, row)));
       return json(manifest(env, visible), 200, { 'cache-control': 'no-store' });
     }
@@ -1097,9 +1106,6 @@ export default {
       } else {
         events = scheduledEvents(schedule, catalog, env, availableCatalogs);
       }
-      const empty = !events.length && sport && !(catalog.league && hideEmptyLeagues)
-        && emptySport(catalog.league ? catalog.id : sport);
-      if (empty) events.push(empty);
       const metas = events.map(event => metaOf(event, publicBase || url.origin, artworkExtension));
       return json({ metas, cacheMaxAge: 15, staleRevalidate: 10, staleError: 30 }, 200, { 'cache-control': 'public, max-age=15' });
     }

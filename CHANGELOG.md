@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.6
+
+- Add an optional minimum stream resolution and a separate option to keep streams with unknown resolution.
+- Replace Lower Soccer Leagues with individual catalogs and preserve existing selections. Add UEFA Europa League and Conference League catalogs.
+- Supplement German soccer schedules with OpenLigaDB.
+- Return zero items for empty catalogs so placeholder cards no longer keep empty rows visible.
+- Preserve Cloudflare Worker variables when updating the existing self-hosted Worker.
+
 ## 0.4.5
 
 - Add an optional Lacrosse catalog with its own artwork and ESPN scoreboard coverage for the NLL and PLL. Lacrosse listings now have a dedicated sport classification.

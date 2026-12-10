@@ -1,5 +1,5 @@
 import { fetchApiSports, fetchPwhl } from './metadata-sources.js';
-import { enabledCatalogs, optionalSports } from '../docs/catalogs.js';
+import { enabledCatalogs, lowerSoccerLeagues, optionalSports, uefaSoccerLeagues } from '../docs/catalogs.js';
 
 import { defaultTimeZone, validatedTimeZone } from './time-zone.js';
 const FIXTURE_SPORTS = [
@@ -115,21 +115,29 @@ async function fetchPostedSchedules(diagnostics) {
   return pages.flatMap(page => page.status === 'fulfilled' ? page.value : []);
 }
 
-async function scoreboardFixtures(date, fetchJson, includeLowerSoccer, includeArabianSoccer, includeLacrosse, scoreboardDays) {
+function selectedSoccerLeagues(rows) {
+  const ids = new Set(rows.map(row => row.id));
+  return [...lowerSoccerLeagues, ...uefaSoccerLeagues]
+    .filter(([key]) => ids.has('league_' + key));
+}
+
+function scoreboardQueries(date, rows, scoreboardDays, maximum) {
   const day = date.replaceAll('-', '');
   const adjacentDay = offset => new Date(Date.parse(date) + offset * 86400000).toISOString().slice(0, 10).replaceAll('-', '');
   const feeds = [...SCOREBOARDS];
-  if (includeLowerSoccer) feeds.push(['soccer/eng.2', 'Soccer', 'English League Championship']);
-  if (includeArabianSoccer) feeds.push(['soccer/ksa.1', 'Soccer', 'Saudi Pro League']);
-  if (includeLacrosse) feeds.push(...LACROSSE_SCOREBOARDS);
-  const queries = feeds.flatMap(([path, category, competition, group]) => {
-    const dates = scoreboardDays?.map(day => day.replaceAll('-', '')) ?? [
-      category === 'Motorsport' ? `${adjacentDay(-3)}-${adjacentDay(1)}`
-        : category === 'MMA' ? `${day}-${adjacentDay(1)}` : day
-    ];
-    return dates.map(days => ({ path, category, competition, group, days }));
-  });
-  const results = await Promise.allSettled(queries.map(async ({ path, category, competition, group, days }) => {
+  for (const [, league, , slug] of selectedSoccerLeagues(rows)) if (slug) feeds.push(['soccer/' + slug, 'Soccer', league]);
+  if (rows.some(row => row.group === 'arabian_soccer')) feeds.push(['soccer/ksa.1', 'Soccer', 'Saudi Pro League']);
+  if (rows.some(row => row.sport === 'lacrosse')) feeds.push(...LACROSSE_SCOREBOARDS);
+  const days = scoreboardDays?.map(day => day.replaceAll('-', ''));
+  const queries = days ? days.flatMap(day => feeds.map(feed => [...feed.slice(0, 3), feed[3], day]))
+    : feeds.map(([path, category, competition, group]) => [path, category, competition, group,
+      category === 'Motorsport' ? adjacentDay(-3) + '-' + adjacentDay(1)
+        : category === 'MMA' ? day + '-' + adjacentDay(1) : day]);
+  return queries.slice(0, maximum);
+}
+
+async function scoreboardFixtures(queries, fetchJson) {
+  const results = await Promise.allSettled(queries.map(async ([path, category, competition, group, days]) => {
     const params = new URLSearchParams({ dates: days });
     if (group) {
       params.set('groups', group);
@@ -168,6 +176,23 @@ async function scoreboardFixtures(date, fetchJson, includeLowerSoccer, includeAr
   }));
   return { fixtures: results.flatMap(result => result.status === 'fulfilled' ? result.value : []),
     failed: results.some(result => result.status === 'rejected') };
+}
+
+async function openLigaFixtures(feeds, fetchJson) {
+  const results = await Promise.allSettled(feeds.map(async ([slug, competition]) => {
+    const matches = await fetchJson('https://api.openligadb.de/getmatchdata/' + slug, 6500, {
+      cacheEverything: true, cacheTtlByStatus: { '200-299': 900, '400-599': 0 }
+    });
+    return matches.flatMap(match => {
+      if (!match.matchID || !match.team1?.teamName || !match.team2?.teamName) return [];
+      return [fixtureFrom({
+        idEvent: 'openligadb:' + match.matchID, strTimestamp: match.matchDateTimeUTC,
+        strLeague: competition, strSport: 'Soccer', strHomeTeam: match.team1.teamName,
+        strAwayTeam: match.team2.teamName, strStatus: match.matchIsFinished ? 'finished' : ''
+      })];
+    });
+  }));
+  return results.flatMap(result => result.status === 'fulfilled' ? result.value : []);
 }
 
 async function motoGpFixtures(date, fetchJson, options) {
@@ -281,24 +306,26 @@ async function metadataSnapshot(env, fetchJson, date, now, previous, scheduleCac
     }));
   });
   const selected = enabledCatalogs(env.SPORTHUB_CATALOGS);
-  const includeLowerSoccer = selected.some(row => row.group === 'lower_soccer');
-  const includeArabianSoccer = selected.some(row => row.group === 'arabian_soccer');
-  const lacrosseFeeds = selected.some(row => row.sport === 'lacrosse') ? LACROSSE_SCOREBOARDS.length : 0;
-  const scoreboardFeeds = SCOREBOARDS.length + Number(includeLowerSoccer) + Number(includeArabianSoccer) + lacrosseFeeds;
-  const extraScoreboardRequests = Math.max(0, (scoreboardDays?.length ?? 1) - 1) * scoreboardFeeds;
-  const sportsDbBudget = Math.max(0, (apiKey ? 20 : 24) - Number(includeLowerSoccer)
-    - Number(includeArabianSoccer) - lacrosseFeeds - extraScoreboardRequests);
+  const openLigaFeeds = selectedSoccerLeagues(selected).filter(([, , , , slug]) => slug)
+    .map(([, league, , , slug]) => [slug, league]);
+  if (selected.some(row => ['sport_soccer', 'league_bundesliga'].includes(row.id))) {
+    openLigaFeeds.unshift(['bl1', 'Bundesliga']);
+  }
+  const feedBudget = (apiKey ? 38 : 42) - openLigaFeeds.length;
+  const espnQueries = scoreboardQueries(date, selected, scoreboardDays, feedBudget);
+  const sportsDbBudget = feedBudget - espnQueries.length;
   const reuseApi = apiKey && previous?.apiSportsAt > now - minutes(60);
   const deadline = performance.now() + 2800;
   const remaining = () => Math.max(1, Math.ceil(deadline - performance.now()));
   const getJson = quick ? (url, timeout, cf) => fetchJson(url, Math.min(timeout || 8000, remaining()), cf) : fetchJson;
   const get = quick ? (input, options) => fetch(input, { ...options, signal: AbortSignal.timeout(remaining()) }) : fetch;
-  const [results, scoreboards, pwhl, api, motoGp] = await Promise.all([
+  const [results, scoreboards, pwhl, api, motoGp, openLiga] = await Promise.all([
     sportsDbSchedules(queries, getJson, { ...scheduleCache, requestBudget: quick ? Math.min(5, sportsDbBudget) : sportsDbBudget }),
-    scoreboardFixtures(date, getJson, includeLowerSoccer, includeArabianSoccer, Boolean(lacrosseFeeds), scoreboardDays),
+    scoreboardFixtures(espnQueries, getJson),
     fetchPwhl(get).then(rows => ({ rows, failed: false }), () => ({ rows: [], failed: true })),
     reuseApi ? null : fetchApiSports(apiKey, date, get, timeZone),
-    motoGpFixtures(date, getJson, scheduleCache).then(rows => ({ rows }), () => ({ rows: [], failed: true }))
+    motoGpFixtures(date, getJson, scheduleCache).then(rows => ({ rows }), () => ({ rows: [], failed: true })),
+    openLigaFixtures(openLigaFeeds, getJson)
   ]);
   const fixtures = new Map();
   const add = (fixture, provider, metadataAt = now) => {
@@ -320,12 +347,14 @@ async function metadataSnapshot(env, fetchJson, date, now, previous, scheduleCac
     }
   }
   for (const fixture of scoreboards.fixtures) add(fixture, 'espn');
+  for (const fixture of openLiga) add(fixture, 'openligadb');
   for (const fixture of motoGp.rows) add(fixture, 'motogp');
   for (const row of pwhl.rows) add(fixtureFrom(row), 'pwhl');
   for (const row of api?.rows || []) add(fixtureFrom(row), 'apisports');
   const retry = new Set();
   if (results.some(result => !['ok', 'cached'].includes(result.outcome))) retry.add('sportsdb');
   if (scoreboards.failed) retry.add('espn');
+  if (openLigaFeeds.length && !openLiga.length) retry.add('openligadb');
   if (pwhl.failed) retry.add('pwhl');
   if (motoGp.failed) retry.add('motogp');
   if (api?.failed || reuseApi) retry.add('apisports');
@@ -368,10 +397,10 @@ export async function loadFixtures(env, fetchJson, {
   let settingsHash;
   let previous;
   if (cache && origin) {
-    const settings = JSON.stringify([env.THESPORTSDB_API_KEY || '', env.API_SPORTS_KEY || '', timeZone, enabledCatalogs(env.SPORTHUB_CATALOGS).map(row => row.group).filter(Boolean), ...extraFixtureSports(env)]);
+    const settings = JSON.stringify([env.THESPORTSDB_API_KEY || '', env.API_SPORTS_KEY || '', timeZone, enabledCatalogs(env.SPORTHUB_CATALOGS).filter(row => row.sport === 'soccer').map(row => row.id), ...extraFixtureSports(env)]);
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(settings)));
     settingsHash = [...digest].map(byte => byte.toString(16).padStart(2, '0')).join('');
-    cacheKey = new Request(new URL(`/.sportshub-cache/fixtures/v7/${date}/full/${settingsHash}`, origin));
+    cacheKey = new Request(new URL(`/.sportshub-cache/fixtures/v8/${date}/full/${settingsHash}`, origin));
     try {
       const response = await cache.match(cacheKey);
       if (response) previous = await response.json();
