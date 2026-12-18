@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Set up SportsHub with your own sports addons and Cloudflare account.">
-  <title>SportsHub Setup</title>
+  <meta name="description" content="Self-host SportsHub on Cloudflare Workers using your GitHub repository and sports add-ons.">
+  <title>SportsHub | Self-host with GitHub and Cloudflare</title>
   <link rel="stylesheet" href="wizard.css?v=worker-address">
-  <script type="module" src="wizard.js?v=resolution"></script>
+  <script type="module" src="wizard.js?v=selfhost-1"></script>
 </head>
 <body>
   <main>
@@ -14,8 +14,8 @@
       <a class="brand" href="./">Sports<span>Hub</span></a>
       <a href="https://github.com/reelhumann-glitch/sportshub">GitHub ↗</a>
     </header>
-    <h1>Set up SportsHub</h1>
-    <p>Cloudflare runs your copy of SportsHub and gives it a link you can add to Nuvio.</p>
+    <h1>Self-host SportsHub</h1>
+    <p>Connect your GitHub repository to Cloudflare Workers. You manage your copy of SportsHub and install it in Nuvio using your own Worker link.</p>
     <p>Already installed? <a href="./update.html">Update SportsHub</a>.</p>
     <nav aria-label="Setup progress">
       <ol id="progress">
@@ -162,7 +162,7 @@
         <details>
           <summary>Missing streams or seeing different results across devices?</summary>
           <p>Playback settings can change which streams appear and how they’re sorted. If streams are missing, try these settings one at a time. Names and availability vary by app and device.</p>
-          <p>In Sport-O-Hub, choose <strong>No minimum</strong> for resolution or enable <strong>Keep streams with unknown resolution</strong>. In your playback app, try the following.</p>
+          <p>In SportsHub, choose <strong>No minimum</strong> for resolution or enable <strong>Keep streams with unknown resolution</strong>. In your playback app, try the following.</p>
           <ul>
             <li>Turn on <strong>Preserve Addon Results &amp; Order</strong>.</li>
             <li>Set <strong>Stream Sort</strong> to <strong>Default</strong>.</li>

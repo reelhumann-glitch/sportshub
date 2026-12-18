@@ -15,8 +15,9 @@ function run(...args) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
+console.log('Self-hosted SportsHub setup on Cloudflare Workers');
 run('login');
 run('deploy');
 console.log('Paste your configured AIOStreams manifest URL into the Wrangler secret prompt.');
 run('secret', 'put', 'AIOSTREAMS_MANIFEST_URL');
-console.log('Setup complete. Add /manifest.json to the Worker URL printed above and install that URL in Nuvio.');
+console.log('SportsHub setup complete. Add /manifest.json to the Worker URL printed above and install that URL in Nuvio.');

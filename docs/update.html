@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Check and update your SportsHub Worker without reinstalling in Nuvio.">
-  <title>Update SportsHub</title>
+  <title>Update SportsHub | Self-hosted with GitHub and Cloudflare</title>
   <link rel="stylesheet" href="wizard.css">
-  <script type="module" src="update.js?v=0.5.1"></script>
+  <script type="module" src="update.js?v=0.5.1-selfhost"></script>
 </head>
 <body>
   <main>
@@ -14,7 +14,8 @@
       <a class="brand" href="./">Sports<span>Hub</span></a>
       <a href="https://github.com/reelhumann-glitch/sportshub">GitHub ↗</a>
     </header>
-    <h1>Update SportsHub</h1>
+    <h1>Update self-hosted SportsHub</h1>
+    <p>Use your existing GitHub repository and Cloudflare Worker to keep your Nuvio install link.</p>
     <div class="panel">
       <form id="check-update" class="copy-box" hidden>
         <label for="worker-url">Your SportsHub link from Nuvio</label>
@@ -25,7 +26,7 @@
       <div id="upgrade-instructions">
         <div class="actions">
           <a class="primary cta" href="https://dash.cloudflare.com/?to=/:account/workers-and-pages" target="_blank" rel="noopener">Open Cloudflare ↗</a>
-          <a id="release-link" href="https://github.com/reelhumann-glitch/sportshub/archive/refs/tags/v0.5.1.zip">Download update ZIP</a>
+          <a id="release-link" href="https://github.com/reelhumann-glitch/sportshub/archive/refs/tags/v0.5.1.zip">Download SportsHub update ZIP</a>
         </div>
         <ol class="steps">
           <li>In Cloudflare’s <strong>Workers &amp; Pages</strong>, open <strong id="worker-name">your existing SportsHub Worker</strong>. Go to <strong>Settings → Builds</strong> and open its linked GitHub repository. Keep your settings on the existing Worker. If your fork has its own <code>wrangler.toml</code>, set <code>keep_vars = true</code> in it or add <code>--keep-vars</code> to its deploy command before syncing.</li>

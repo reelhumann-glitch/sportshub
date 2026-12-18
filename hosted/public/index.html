@@ -11,11 +11,11 @@
   <main>
     <header>
       <h1>Sport-O-Hub <small>Hosted Beta</small></h1>
-      <p>Choose your sports rows and get a private add-on link for Nuvio.</p>
+      <p>Choose your sports and get a private link for Nuvio. We host and update Sport-O-Hub for you. No GitHub or Cloudflare account is required.</p>
     </header>
     <section id="getting-started" aria-labelledby="getting-started-title">
       <h2 id="getting-started-title">Get your AIOStreams link</h2>
-      <p>Sport-O-Hub hosts the add-on for you. You’ll need a configured AIOStreams manifest and Nuvio. If your AIOStreams manifest already includes live sports add-ons, paste it below.</p>
+      <p>You’ll need a configured AIOStreams manifest and Nuvio. If your AIOStreams manifest already includes live sports add-ons, paste it below.</p>
       <details>
         <summary>Set up AIOStreams for live sports</summary>
         <ol>
@@ -28,7 +28,7 @@
               <li><a href="https://sports.nebulapro.xyz/sports" target="_blank" rel="noopener noreferrer">Nebula Sports</a></li>
             </ul>
           </li>
-          <li><a href="https://aiostreams.fortheweak.cloud/stremio/configure?template=https%3A%2F%2Fraw.githubusercontent.com%2Freelhumann-glitch%2Fsportshub%2Fmain%2Faiostreams-template.json" target="_blank" rel="noopener noreferrer">Open the sports template in AIOStreams</a> and paste your add-on manifest URLs. For your own AIOStreams instance, import the <a href="https://raw.githubusercontent.com/reelhumann-glitch/sportshub/main/aiostreams-template.json" target="_blank" rel="noopener noreferrer">template URL</a> and enable Live and HTTP streams.</li>
+          <li><a href="https://aiostreams.fortheweak.cloud/stremio/configure?template=https%3A%2F%2Fraw.githubusercontent.com%2Freelhumann-glitch%2Fsportshub%2Fmain%2Fhosted%2Faiostreams-template.json" target="_blank" rel="noopener noreferrer">Open the Sport-O-Hub template in AIOStreams</a> and paste your add-on manifest URLs. For your own AIOStreams instance, import the <a href="https://raw.githubusercontent.com/reelhumann-glitch/sportshub/main/hosted/aiostreams-template.json" target="_blank" rel="noopener noreferrer">template URL</a> and enable Live and HTTP streams.</li>
           <li>Save your AIOStreams configuration. Copy the AIOStreams manifest URL from its install page and paste it below.</li>
         </ol>
       </details>
@@ -86,13 +86,13 @@
       </fieldset>
       <p>We count profiles that load catalogs, request stream lists or encounter errors each day and week. Automatic refreshes count. We use temporary codes for each window and keep aggregate counts, stream availability and response times. These metrics exclude event names, links, IP addresses and playback history.</p>
       <div class="actions">
-        <button type="submit" id="save" disabled>Generate Nuvio link</button>
+        <button type="submit" id="save" disabled>Generate Sport-O-Hub link</button>
         <button type="button" id="remove" class="secondary" hidden>Delete profile</button>
       </div>
     </form>
     <p id="status" role="status" aria-live="polite"></p>
     <section id="result" aria-labelledby="result-title" hidden>
-      <h2 id="result-title">Your Nuvio link</h2>
+      <h2 id="result-title">Your Sport-O-Hub link for Nuvio</h2>
       <p>Copy this URL and paste it into Nuvio under Addons.</p>
       <div class="link-row">
         <input id="install-link" readonly aria-label="Nuvio manifest link">

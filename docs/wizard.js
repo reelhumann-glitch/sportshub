@@ -113,7 +113,7 @@ function move(delta) {
 function manifestLink() {
   try {
     const url = new URL($('#worker-url').value.trim().replace(/^(?![a-z]+:\/\/)/i, 'https://'));
-    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return '';
+    if (url.protocol !== 'https:' || url.hostname === 'sportshub-hosted-beta.sportshub-live.workers.dev' || url.username || url.password || url.search || url.hash) return '';
     const path = url.pathname.replace(/\/+$/, '');
     url.pathname = path.endsWith('/manifest.json') ? path : `${path}/manifest.json`;
     return url.href;
@@ -124,7 +124,7 @@ function manifestLink() {
 
 async function copy(text, message) {
   if (!text) {
-    notice.textContent = 'Paste the Sport-O-Hub address you copied from Cloudflare. It usually ends in .workers.dev.';
+    notice.textContent = 'Paste the SportsHub address you copied from Cloudflare. It usually ends in .workers.dev.';
     return;
   }
   try {

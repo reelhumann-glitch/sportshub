@@ -1,5 +1,9 @@
 # Sport-O-Hub hosted beta
 
+[Open Sport-O-Hub](https://sportshub-hosted-beta.sportshub-live.workers.dev/) to create your private Nuvio link. Use your management link to edit an existing profile. The service handles updates automatically.
+
+The instructions below are for service operators.
+
 ## Active profiles
 
 Run this private report from the repository root with Cloudflare access.

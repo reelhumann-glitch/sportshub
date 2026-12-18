@@ -11,7 +11,7 @@ const workerName = document.querySelector('#worker-name');
 function manifestUrl(value) {
   const text = value.trim();
   const url = new URL(text.includes('://') ? text : `https://${text}`);
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+  if (url.protocol !== 'https:' || url.hostname === 'sportshub-hosted-beta.sportshub-live.workers.dev' || url.username || url.password || url.search || url.hash) {
     throw new Error('Invalid Worker URL');
   }
   const path = url.pathname.replace(/\/+$/, '');
@@ -53,7 +53,7 @@ form.addEventListener('submit', async event => {
   try {
     url = manifestUrl(input.value);
   } catch {
-    notice.textContent = 'Enter your Sport-O-Hub Worker’s HTTPS address or manifest link.';
+    notice.textContent = 'Enter your SportsHub Worker’s HTTPS address or manifest link.';
     input.focus();
     return;
   }
@@ -68,17 +68,17 @@ form.addEventListener('submit', async event => {
     if (!response.ok) throw new Error('Manifest is unavailable');
     const manifest = await response.json();
     if (manifest.id !== 'community.sportshub.live' || !parts(manifest.version)) {
-      notice.textContent = 'This link did not return a Sport-O-Hub manifest. Use the Sport-O-Hub link installed in Nuvio.';
+      notice.textContent = 'This link did not return a self-hosted SportsHub manifest. Use the SportsHub link installed in Nuvio.';
       return;
     }
     if (olderThan(manifest.version, release.version)) {
       releaseLink.href = release.zip;
       const name = /^([a-z0-9-]+)\.[a-z0-9-]+\.workers\.dev$/.exec(url.hostname)?.[1];
-      workerName.textContent = name || 'your existing Sport-O-Hub Worker';
-      notice.textContent = `You have ${manifest.version}. Sport-O-Hub ${release.version} is available.`;
+      workerName.textContent = name || 'your existing SportsHub Worker';
+      notice.textContent = `You have ${manifest.version}. SportsHub ${release.version} is available.`;
       instructions.hidden = false;
     } else {
-      const status = release.fallback ? `You have Sport-O-Hub ${manifest.version}.` : `You’re up to date on Sport-O-Hub ${manifest.version}.`;
+      const status = release.fallback ? `You have SportsHub ${manifest.version}.` : `You’re up to date on SportsHub ${manifest.version}.`;
       notice.textContent = `${status} You can keep your Nuvio install.`;
     }
   } catch {
