@@ -10,7 +10,7 @@ export default {
     const url = new URL(request.url);
     const png = /^\/artwork\/(?:(wide|background)\/)?(sh_[\w-]+)\.png$/.exec(url.pathname);
     if (request.method !== 'GET' || !png) {
-      return addon.fetch(request, env, {
+      return addon.fetch(request, { ...env, SPORTHUB_CATALOG_FIRST: 'true', SPORTHUB_FAST_RESPONSES: 'true' }, {
         artworkExtension: 'png', metadataCache: globalThis.caches?.default, publicBase,
         waitUntil: context?.waitUntil.bind(context)
       });
@@ -23,7 +23,7 @@ export default {
       const { sport, category, competition, name, teamA, teamB, badgeA, badgeB, fallbackBadgeA, fallbackBadgeB } = event;
       // Only artwork inputs affect the PNG. Provider lists can change without changing the card.
       const key = JSON.stringify([
-        png[1], sport, category, competition, name, teamA, teamB, badgeA, badgeB,
+        png[1], sport, event.sportLabel, category, competition, name, teamA, teamB, badgeA, badgeB,
         fallbackBadgeA, fallbackBadgeB, Boolean(event.upcoming), event.upcoming ? event.timeLabel : null
       ]);
       const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));

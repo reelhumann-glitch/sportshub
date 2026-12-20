@@ -1,3 +1,4 @@
+import { languageHint, metadataHint } from './recognition.js';
 import { publicBadge } from './fixtures.js';
 import { lowerSoccerLeagues, uefaSoccerLeagues, optionalSports, sports } from '../docs/catalogs.js';
 
@@ -30,7 +31,7 @@ const decodeCnc = id => {
 const detailSports = [
   ['Floorball', /\b(?:floorball|innebandy|unihockey)\b/i],
   ['Pro Wrestling', /\b(?:pro wrestling|professional wrestling|wwe|aew|eve 158|a night on the naughty list)\b/i],
-  ['Handball', /\b(?:handball|handbold|ehf)\b/i],
+  ['Handball', /\b(?:handballs?|handbold|handbolls?|håndball|käsipallo(?:n)?|ehf)\b/i],
   ['Table Tennis', /\b(?:table tennis|ping pong|wtt contenders?)\b/i],
   ['Badminton', /\b(?:badminton|bwf)\b/i],
   ['Squash', /\b(?:squash|psa world tour)\b/i],
@@ -160,14 +161,57 @@ function mergedCompetition(id) {
     if (!Array.isArray(pairs)) return '';
     for (const pair of pairs.slice(0, 24)) {
       if (typeof pair?.[1] !== 'string' || !pair[1].startsWith('pro/')) continue;
-      const label = decode(pair[1].slice(4)).split('-')[0].trim();
-      if (isUefaSoccer(soccerCompetition(label)) || TOP_SOCCER.test(norm(label)) || /^(?:efl cup|league one|league two)$/i.test(label)) return label;
+      let label;
+      try {
+        const bytes = Uint8Array.from(decode(pair[1].slice(4)), c => c.charCodeAt(0));
+        label = new TextDecoder().decode(bytes).split('-')[0].trim();
+      } catch { continue; }
+      if (/^(?:NFL|NBA|WNBA|NHL|PWHL|MLB|NCAA Basketball|NCAA Football)$/i.test(label))
+        return label.toUpperCase();
+      if (isUefaSoccer(soccerCompetition(label)) || TOP_SOCCER.test(norm(label)) || /^(?:efl cup|league one|league two|(?:trendyol )?super lig|laliga(?: 2)?|(?:\d+ )?eredivisie)$/i.test(norm(label))) return label;
     }
   } catch { /* Opaque provider IDs are also valid. */ }
   return '';
 }
 
-function eventFrom(item, provider, filter = true, sportHint) {
+// Last resort for live listings with no usable sport or league. Only use
+// distinctive club names or two independently recognized team names.
+const nflTeams = new Set(('Arizona Cardinals|Atlanta Falcons|Baltimore Ravens|Buffalo Bills|Carolina Panthers|Chicago Bears|Cincinnati Bengals|Cleveland Browns|Dallas Cowboys|Denver Broncos|Detroit Lions|Green Bay Packers|Houston Texans|Indianapolis Colts|Jacksonville Jaguars|Kansas City Chiefs|Las Vegas Raiders|Los Angeles Chargers|Los Angeles Rams|Miami Dolphins|Minnesota Vikings|New England Patriots|New Orleans Saints|New York Giants|New York Jets|Philadelphia Eagles|Pittsburgh Steelers|San Francisco 49ers|Seattle Seahawks|Tampa Bay Buccaneers|Tennessee Titans|Washington Commanders').split('|').map(norm));
+const schools = new Set(('Mississippi State|Davidson|Indiana|Rider|UT Martin|Samford|Central Michigan|Lindenwood|Maryland Eastern Shore|George Mason|Wichita State|Sam Houston|NC State|Cornell|Valparaiso|Illinois State|Central Connecticut|Rhode Island|Gardner Webb|Ohio|William and Mary|Loyola Maryland|Villanova|Providence|Washington State|Liberty|UC Davis|Harvard|Boston University|UMass Lowell|Central Penn|Mount St Mary s|Holy Cross|Saint Joseph s|St Joseph s').split('|').map(norm));
+for (const school of [
+  'Air Force','Akron','Alabama','Arizona','Arizona State','Arkansas','Auburn','Baylor','Boise State',
+  'Butler','BYU','Cal State Fullerton','Charlotte','Cincinnati','Clemson','Colorado','Colorado State',
+  'Duke','East Tennessee State','Eastern Michigan','Florida','Florida Atlantic','Florida State','Georgia',
+  'Georgetown','Gonzaga','Houston','Illinois','Iowa','Iowa State','Jacksonville State','Kansas','Kansas State',
+  'Kent State','Kentucky','Longwood','Louisville','Loyola Chicago','LSU','Marquette','Maryland','Memphis',
+  'Michigan','Michigan State','Minnesota','Missouri','Nebraska','North Carolina','Northwestern','Notre Dame',
+  'Ohio State','Oklahoma','Oklahoma State','Ole Miss','Oregon','Penn State','Pittsburgh','Presbyterian',
+  'Purdue','Rutgers','Saint Josephs','San Diego State','South Carolina','Southern Indiana','Stanford',
+  'Stetson','Syracuse','TCU','Tennessee','Texas','Texas A&M','Texas Tech','UCF','UCLA','UConn','UNC','USC',
+  'Utah','Vanderbilt','Virginia','Virginia Tech','Wake Forest','Washington','West Virginia','Wisconsin',
+  'Xavier','Youngstown State'
+]) schools.add(norm(school));
+function schoolName(value) {
+  return schools.has(norm(value.replace(/^#\d+\s+/, ''))) ||
+    /\b(?:college|university)(?:\s*\([A-Z]{2}\))?$/i.test(value);
+}
+function teamHint(a, b) {
+  if (!a || !b) return;
+  const teams = [norm(a), norm(b)];
+  if (teams.every(team => nflTeams.has(team))) return { sport: 'football', competition: 'NFL' };
+  if ([a,b].every(schoolName)) return { label: 'College Sports' };
+  const pair = teams.join(' | ');
+  if (/\b(?:hsg |tvb stuttgart|hc erlangen|hc elbflorenz|gwd minden|hsc 2000 coburg|tbv lemgo|thsv eisenach|tv grosswallstadt|lugi hf|ov helsingborg|tm t nder|team sydhavsoerne|gorenje|dessau rosslauer hv)\b/.test(pair)) return { label: 'Handball' };
+  if (/\b(?:nokian krp|o2 jyvaskyla)\b/.test(pair)) return { label: 'Floorball' };
+  if (/\b(?:ttc |grunwettersbach)\b/.test(pair)) return { label: 'Table Tennis' };
+  if (/\b(?:rote raben|ft 1844 freiburg|haok mladost|colegio efanor|barkom)\b/.test(pair)) return { sport: 'volleyball' };
+  if (/\bbedford blues\b/.test(pair)) return { sport: 'rugby' };
+  if (/\b(?:alba berlin|rasta vechta|kouvottaret)\b/.test(pair)) return { label: 'Basketball' };
+  if (/\b(?:ehc troisdorf|grefrather eg)\b/.test(pair)) return { label: 'Ice Hockey' };
+  if (/\b(?:bsc young boys|tsv havelse|usm alger|reipertswiller|caykur rizespor|psv eindhoven|baltimore blast|kansas city comets)\b/.test(pair)) return { sport: 'soccer' };
+}
+
+function eventFrom(item, provider, filter = true, sportHint, catalogName) {
   if (!item || isPromo(item)) return null;
   const id = String(item.id || '');
   let cnc = null;
@@ -201,16 +245,22 @@ function eventFrom(item, provider, filter = true, sportHint) {
   const teamB = teams[1] || item.team2?.name || parsed[1] || '';
   if (!teamA && !teamB) return null;
   if (isLeagueChannel(title, teamB)) return null;
-  const providerCompetition = competitionFrom(item, cnc) || (provider === 'STREMVERSE' ? mergedCompetition(id) : '');
+  const metadata = metadataHint(item, provider, catalogName);
+  const providerCompetition = competitionFrom(item, cnc) || (provider === 'STREMVERSE' ? mergedCompetition(id) : '') || metadata?.league;
   const detectedSport = sportFrom(providerCompetition ? { ...item, competition: providerCompetition } : item, provider, cnc);
-  const sportLabel = eventSportLabel([title, providerCompetition, item.category, item.eventCat, info.eventCat, ...arr(item.genres), item.description].join(' '));
-  const sport = detectedSport === 'other' && !sportLabel && sportHint ? sportHint : detectedSport;
-  const competition = providerCompetition || (provider === 'NEBULA'
+  const detail = metadata?.label || eventSportLabel([title, providerCompetition, item.category, item.eventCat, item.sport, item.sportName, info.eventCat, ...arr(item.genres), item.description].join(' '));
+  const hint = detectedSport === 'other' && !detail && !sportHint ? teamHint(teamA, teamB) : null;
+  const sportLabel = detail || hint?.label;
+  const sport = metadata?.label ? metadata.sport : detectedSport === 'other' && !sportLabel
+    ? sportHint || metadata?.sport || hint?.sport || detectedSport : detectedSport;
+  const competition = providerCompetition || hint?.competition || (provider === 'NEBULA'
     ? String(item.description || '').match(/^([^\r\n]+?)\s*·\s*Live now\b/i)?.[1]?.trim() || ''
     : '');
   if (filter && !(sport === 'other' && sportLabel) && !eligibleEvent(sport, item, cnc, competition)) return null;
   const eventKey = [sport, norm(teamA), norm(teamB)].sort().join('|');
+  const evidence = sport === 'other' && !sportLabel ? 'unknown' : metadata?.reason || (hint ? 'club' : 'metadata');
   return {
+    evidence, confidence: evidence === 'unknown' ? 'low' : evidence === 'metadata' ? 'high' : 'medium',
     id, provider, type: 'tv', name: ['mma', 'motorsport', 'boxing'].includes(sport) ? title || displayEventName('', teamA, teamB) : displayEventName(title, teamA, teamB),
     poster: item.poster || item.background, background: item.background || item.poster,
     landscapePoster: item.landscapePoster || (item.posterShape === 'landscape' ? item.poster : undefined),
@@ -348,8 +398,11 @@ function mergeEvents(events, matchesFixture = fixtureComparator()) {
   return out;
 }
 function fixtureEvent(fixture) {
-  const sport = sportFrom({ category: fixture.category, competition: fixture.competition, title: fixture.title });
-  const sportLabel = eventSportLabel([fixture.category, fixture.competition, fixture.title].join(' '));
+  const text = [fixture.category, fixture.competition, fixture.title].join(' ');
+  const hint = languageHint(text);
+  const base = sportFrom({ category: fixture.category, competition: fixture.competition, title: fixture.title });
+  const sport = hint?.label || base === 'other' ? hint?.sport || base : base;
+  const sportLabel = hint?.label || eventSportLabel(text);
   return { ...fixture, sport, sportLabel, name: displayEventName(fixture.title || fixture.teamA, fixture.teamA, fixture.teamB) };
 }
 function matchesLeague(competition, leagueId) {
@@ -390,6 +443,10 @@ const leagueLabels = {
   'X Games': /\bx games\b/i
 };
 function matchesCatalog(event, catalog) {
+  if (catalog.excludeDetails?.includes(event.sportLabel)) return false;
+  if (catalog.detail && event.sportLabel !== catalog.detail) return false;
+  if (catalog.excludeDetail && event.sportLabel === catalog.excludeDetail) return false;
+  if (catalog.excludeMLB && matchesLeague(event.competition, "MLB")) return false;
   if (catalog.sport && event.sport !== catalog.sport) return false;
   if (catalog.sport === 'soccer' && catalog.league) {
     const tagged = [...lowerSoccerLeagues, ...uefaSoccerLeagues].find(([key]) => catalog.id === 'league_' + key);
@@ -403,6 +460,7 @@ function matchesCatalog(event, catalog) {
   return Boolean(leagueLabels[catalog.league]?.test(label));
 }
 function collegeGame(event) {
+  if (event.sportLabel === 'College Sports') return true;
   const label = [event.competition, event.category, event.name, event.raw?.category,
     event.raw?.league, event.raw?.competition, event.raw?.description].join(' ').toLowerCase();
   if (/\b(?:ncaa(?:b|fb)?|college (?:football|basketball|baseball|hockey|soccer|volleyball|softball|lacrosse|wrestling|tennis)|fbs|fcs)\b/.test(label)) return true;

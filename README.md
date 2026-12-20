@@ -9,7 +9,13 @@ Choose how you want to run the add-on. Both options use your configured AIOStrea
 
 Already using the hosted beta? Use your private management link to change settings. Updates are automatic. [Hosted service documentation](hosted/README.md)
 
-## SportsHub 0.5.1 · Self-hosted with GitHub and Cloudflare
+## SportsHub 1.0.0 · Self-hosted with GitHub and Cloudflare
+
+To upgrade, use the updater above and deploy to your existing Worker with `--keep-vars`. Keep the same install URL. Refresh the add-on in your player to load changed rows.
+
+In the setup wizard, open **Favourites**, search by team or league, and select one or more teams. Copy the generated JSON to the Cloudflare Worker variable `SPORTHUB_FAVOURITES`. To clear all teams, remove that variable. Live games come first, followed by today's upcoming games in kickoff order. You can change the order of the row, include teams outside your selected sports, or show only live or upcoming games. If your player caches the row list, turn off **Hide the row when empty** to keep it available between games.
+
+Favourites filters the existing schedule and provider listings. Teams need to be identifiable in the event data. A confirmed kickoff may appear for ten minutes while streams become available.
 
 The rest of this guide covers your own SportsHub installation. The setup wizard walks you through AIOStreams, catalog selection, GitHub and Cloudflare deployment, and installation in Nuvio.
 

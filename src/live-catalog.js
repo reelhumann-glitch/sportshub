@@ -1,3 +1,5 @@
+import { recognizeListings } from './recognition.js';
+import { junk } from './match-confidence.js';
 import { snapshotSeconds, playableGraceMs, recentSnapshot, retainOnOutage } from './cache-policy.js';
 import { allowedLeague, cleanEventDescription, teamWords, mergeEvents, OPTIONAL_SPORT_IDS, norm, isLeagueChannel, fixtureComparator, sameFixture, fixtureEvent, isLiveFixture, scheduledEvents, findFixture } from './event-matching.js';
 import { sourceStreams } from './stream-selection.js';
@@ -42,6 +44,13 @@ const easternBroadcastTime = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
 });
 const isTnaImpact = event => /^(?:tna (?:thursday night )?impact|thursday night impact)(?: wrestling)?$/.test(norm(event.name));
+
+function combatListing(event) {
+  if (event.sport !== 'mma' || event.teamB) return;
+  const title = norm(event.name).replace(/^all elite wrestling\b/, 'aew');
+  if (/^(?:wwe|ufc|aew)(?: live| network)?$/.test(title)) return 'channel';
+  if (/^(?:wwe )?(?:(?:monday night )?raw|(?:friday night )?smackdown|nxt)\b|^aew (?:dynamite|collision|rampage)\b/.test(title)) return 'weekly';
+}
 
 function isChannelFeed(stream) {
   if (stream.isChannel === true || stream.channelName || stream.behaviorHints?.isChannel === true) return true;
@@ -95,8 +104,11 @@ async function checkAddOnCards(events, known, env, previous, now, liveScoreboard
   const scoreboard = new Map();
   const matchesFixture = fixtureComparator();
   let matchesKnown;
+  const postedShows = () => cacheOptions.postedShows ??= postedScheduleFixtures(undefined, cacheOptions)
+    .then(rows => rows.map(fixtureEvent)).catch(() => []);
   const collegeFootball = known.filter(fixture => fixture.sport === 'football' && fixture.competition === 'NCAA Football');
   for (const event of events) {
+    if (combatListing(event) === 'channel') continue;
     if (liveScoreboard) {
       const fixture = findFixture(event, liveScoreboard, true, matchesFixture);
       if (fixture) {
@@ -110,6 +122,7 @@ async function checkAddOnCards(events, known, env, previous, now, liveScoreboard
       }
       if (event.onlyScoreboard || !event.eligible) continue;
     }
+    if (combatListing(event) === 'weekly' && !broadcastWindow(event, now, await postedShows(), matchesFixture)) continue;
     const backedBySchedule = event.sport === 'other' ? findFixture(event, collegeFootball, false, matchesFixture)
       : (matchesKnown ??= indexKnownFixtures(known, matchesFixture))(event);
     (backedBySchedule ? covered : supplement).push(event);
@@ -200,10 +213,10 @@ async function checkAddOnCards(events, known, env, previous, now, liveScoreboard
       const sport = event.sport === 'other' && hints.size === 1 ? [...hints][0] : event.sport;
       if (sport === 'soccer' && event.sport === 'other') continue;
       const scheduledShow = isTnaImpact(event);
-      const needsWindow = scheduledShow || (working.every(record => record.channelOnly)
+      const needsWindow = scheduledShow || (!event.scoreboard && combatListing(event) === 'weekly') || (working.every(record => record.channelOnly)
         && !(event.scoreboard && isLiveFixture(event)));
       if (needsWindow && !scheduledShow) {
-        posted ??= (await postedScheduleFixtures(undefined, cacheOptions).catch(() => [])).map(fixtureEvent);
+        posted ??= await postedShows();
       }
       const window = needsWindow ? broadcastWindow(event, now, posted || [], matchesFixture) : null;
       if (needsWindow && !window) continue;
@@ -302,7 +315,7 @@ async function discoveredLiveEvents(env, cacheOptions, scheduleCached, knownFixt
     return previous.events;
   }
   if (waitForLiveChecks && waitUntil && !scheduledRefresh && cacheOptions.deadline) {
-    // NuvioTVOS gives Home eight seconds, including the fixture lookup.
+    // Leave time for the fixture lookup within the Home screen timeout.
     waitUntil(refresh.catch(() => {}));
     const recent = previous?.events || [];
     if (recent.length) return recent;
@@ -320,28 +333,169 @@ async function discoveredLiveEvents(env, cacheOptions, scheduleCached, knownFixt
   }
   return refresh;
 }
+async function catalogCards(events, known, env, now, liveScoreboard, cacheOptions) {
+  const covered = [], supplement = [];
+  const scoreboard = new Map();
+  const matchesFixture = fixtureComparator();
+  let matchesKnown;
+  const collegeFootball = known.filter(fixture => fixture.sport === 'football' && fixture.competition === 'NCAA Football');
+  const hiddenCollege = env.SPORTHUB_CATALOG_FIRST === 'true' && env.SPORTHUB_HIDE_COLLEGE_GAMES === 'true'
+    ? indexKnownFixtures(known.filter(fixture => /^NCAA\b/i.test(fixture.competition)), matchesFixture) : null;
+  const postedShows = () => cacheOptions.postedShows ??= postedScheduleFixtures(undefined, cacheOptions)
+    .then(rows => rows.map(fixtureEvent)).catch(() => []);
+  for (const event of events) {
+    if (combatListing(event) === 'channel' || junk(event)) continue;
+    if (hiddenCollege && (event.college || (event.sport === 'other' && !event.sportLabel &&
+        (hiddenCollege({ ...event, sport: 'basketball' }) || hiddenCollege({ ...event, sport: 'football' }))))) continue;
+    if (liveScoreboard) {
+      const fixture = findFixture(event, liveScoreboard, true, matchesFixture);
+      if (fixture && (!event.onlyScoreboard || isLiveFixture(fixture))) {
+        const card = scoreboard.get(fixture) || { ...fixture, sourceIds: [], scoreboard: true };
+        for (const source of event.sourceIds) {
+          if (!card.sourceIds.some(existing => existing.id === source.id && existing.provider === source.provider
+              && Boolean(existing.viaAio) === Boolean(source.viaAio))) card.sourceIds.push(source);
+        }
+        scoreboard.set(fixture, card);
+        continue;
+      }
+      if (event.onlyScoreboard || !event.eligible) continue;
+    }
+    if (env.SPORTHUB_CATALOG_FIRST === 'true' && (combatListing(event) === 'weekly' || isTnaImpact(event))) {
+      const window = broadcastWindow(event, now, isTnaImpact(event) ? [] : await postedShows(), matchesFixture);
+      if (window) supplement.push({ ...event, broadcastStart: window.start, broadcastEnd: window.end });
+      continue;
+    }
+
+    const backedBySchedule = event.sport === 'other' ? findFixture(event, collegeFootball, false, matchesFixture)
+      : (matchesKnown ??= indexKnownFixtures(known, matchesFixture))(event);
+    (backedBySchedule ? covered : supplement).push(event);
+  }
+  {
+    const cards = mergeEvents(supplement, matchesFixture);
+    // A real pair of teams can arrive without a sport from StremVerse.
+    const accepted = cards.filter(card => {
+      if (!card.teamB && /^(?:nfl )?(?:red ?zone|gameday live)$/.test(norm(card.name))) return false;
+      if (card.broadcastEnd) return true;
+      if (card.sport === 'other' && !card.sportLabel)
+        return Boolean(card.teamA && card.teamB && norm(card.teamA) !== norm(card.teamB));
+      if (['mma', 'boxing'].includes(card.sport) && !card.teamB)
+        return /\b(?:ufc|pfl|one|bellator)\s*\d+\b/i.test(card.name);
+      return true;
+    });
+    return { events: [...scoreboard.values(), ...accepted] };
+  }
+}
+
+// Cache provider listings separately from scores. Never cache playback URLs.
+const pendingListings = new Map();
+export async function providerListings(env, options) {
+  try {
+    const settings = JSON.stringify([env.AIOSTREAMS_MANIFEST_URL, env.NUVIO_MANIFEST_URL, env.CNC_MANIFEST_URL, !!env.SPORTHUB_HOSTED]);
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(settings)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+    const key = new Request(new URL('/.sportshub-cache/listings/release-1/' + hash, options.origin));
+    const saved = await options.cache?.match(key).then(r => r?.json()).catch(() => null);
+    if (saved?.at > Date.now() - 30000) return saved.cards;
+    if (pendingListings.has(key.url)) return await pendingListings.get(key.url);
+    const refresh = (async () => {
+      const progress = { cards: [], failed: new Set() };
+      const events = await discoverLiveEvents({ ...env, SPORTHUB_CATALOG_TIMEOUT_MS: 2700 }, true, true, progress);
+      const recent = saved?.at > Date.now() - 120000 ? saved.cards : [];
+      if (!events) return recent;
+      const cards = events;
+      if (progress.failed.size || progress.manifestFailed) {
+        for (const card of recent) {
+          if ((progress.failed.has(card.catalogKey) || progress.manifestFailed) &&
+              !cards.some(item => item.provider === card.provider && item.id === card.id)) cards.push(card);
+        }
+      }
+      if (options.cache && !progress.manifestFailed && !progress.failed.size) {
+        await options.cache.put(key, Response.json({ cards, at: Date.now() },
+          { headers: { 'cache-control': 'public, max-age=120' } })).catch(() => {});
+      }
+      return cards;
+    })().finally(() => pendingListings.delete(key.url));
+    pendingListings.set(key.url, refresh);
+    return await refresh;
+  } catch (error) {
+    console.warn('Provider listing refresh failed', error?.name);
+    return [];
+  }
+}
+
 async function liveCatalogEvents(schedule, env, availableCatalogs, cacheOptions, now) {
   const live = scheduledEvents(schedule, { id: 'live_now' }, env, availableCatalogs, now)
-    .filter(event => event.sport !== 'other');
+    .filter(event => event.sport !== 'other' && !/^(yes|true|1)$/i.test(event.postponed) &&
+      !(event.end <= now));
   let known;
   const knownFixtures = () => known ??= schedule.fixtures.map(fixtureEvent);
-  const checkScoreboard = env.SPORTHUB_CHECK_SCOREBOARD_STREAMS === 'true';
+  const catalogFirst = env.SPORTHUB_CATALOG_FIRST === 'true';
+  const checkScoreboard = catalogFirst || env.SPORTHUB_CHECK_SCOREBOARD_STREAMS === 'true';
   const coldSchedule = env.SPORTHUB_FAST_RESPONSES === 'true' && schedule.partial && !schedule.cached;
-  const listings = await discoveredLiveEvents(env, cacheOptions, schedule.cached && !schedule.refreshing,
+  const recognized = catalogFirst ? recognizeListings(await (cacheOptions.listings ||
+    providerListings(env, cacheOptions)), knownFixtures(), now).map(event => ({
+      ...event, description: cleanEventDescription(event.sport, event.competition, event.teamA, event.teamB, event.sportLabel)
+    })) : [];
+  if (cacheOptions.report) {
+    const report = cacheOptions.report;
+    report.providerListings = recognized.length;
+    report.recognizedListings = recognized.filter(card => card.sport !== 'other' || card.sportLabel).length;
+    report.excludedSportListings = recognized.filter(card => !allowedLeague(card, availableCatalogs)).length;
+    report.hiddenCollegeListings = env.SPORTHUB_HIDE_COLLEGE_GAMES === 'true'
+      ? recognized.filter(card => card.college || /^NCAA\b/i.test(card.competition)).length : 0;
+    report.evidence = {};
+    report.confidence = {};
+    for (const event of recognized) {
+      const reason = event.evidence || 'unknown', level = event.confidence || 'low';
+      report.evidence[reason] = (report.evidence[reason] || 0) + 1;
+      report.confidence[level] = (report.confidence[level] || 0) + 1;
+    }
+  }
+  const listings = catalogFirst ? (await catalogCards(
+    recognized.filter(card => allowedLeague(card, availableCatalogs)),
+    knownFixtures(), env, now, live, cacheOptions)).events
+    : await discoveredLiveEvents(env, { ...cacheOptions, schedule, scheduleIncomplete: schedule.partial,
+    scheduleUnavailable: schedule.unavailable }, schedule.cached && !schedule.refreshing,
     knownFixtures, checkScoreboard ? live : undefined, coldSchedule);
   const checkedAt = Date.now();
   const discovered = listings.filter(event => allowedLeague(event, availableCatalogs) && !isLeagueChannel(event.name, event.teamB)
+    && combatListing(event) !== 'channel'
+    && (event.scoreboard || combatListing(event) !== 'weekly' || event.broadcastEnd)
     && (!event.broadcastEnd || (event.broadcastStart <= checkedAt && checkedAt < event.broadcastEnd)));
   const enabled = new Set(availableCatalogs.map(row => row.sport));
   if (checkScoreboard) {
-    return discovered.flatMap(event => {
+    const cards = discovered.flatMap(event => {
       if (event.scoreboard) {
         const current = live.find(card => card.id === event.id);
-        return current ? [{ ...current, sourceIds: event.sourceIds, broadcastEnd: event.broadcastEnd }] : [];
+        if (!current && schedule.partial && !schedule.fixtures.some(row => row.id === event.id)
+            && isLiveFixture(event) && !event.upcoming) return [event];
+        if (!current) return [];
+        // A provider with a live listing can bridge a delayed scoreboard at
+        // kickoff. Scheduled-only fixtures never become waiting cards here.
+        if (catalogFirst && current.upcoming && !isLiveFixture(current)) {
+          if (!event.sourceIds?.length || current.start > checkedAt) return [];
+          return [{ ...current, upcoming: false, sourceIds: event.sourceIds,
+            description: cleanEventDescription(current.sport, current.competition,
+              current.teamA, current.teamB, current.sportLabel) }];
+        }
+        return [{ ...current, sourceIds: event.sourceIds, broadcastEnd: event.broadcastEnd }];
       }
       return (env.SPORTHUB_HIDE_COLLEGE_GAMES !== 'true' || !event.college)
         && (!['winter', 'extreme'].includes(event.sport) || enabled.has(event.sport)) ? [event] : [];
     });
+    // Only a live fixture from the schedule APIs qualifies. Apply this after
+    // reading cached verification results, so a
+    // cold or empty snapshot cannot hide a game or extend its ten minutes.
+    if (catalogFirst) {
+      for (const game of live) {
+        const expiry = game.start + 10 * 60_000;
+        if (!isLiveFixture(game) || !(game.start <= checkedAt && checkedAt < expiry) || game.end <= checkedAt
+            || /^(yes|true|1)$/i.test(game.postponed) || junk(game) || combatListing(game) === 'channel') continue;
+        if (cards.some(card => card.id === game.id || sameFixture(game, card))) continue;
+        cards.push({ ...game, upcoming: false, pendingStream: true, broadcastEnd: expiry,
+          description: 'Game in progress. Waiting for streams. Try again shortly.' });
+      }
+    }
+    return cards;
   }
   if (!discovered.length) return live;
   const fixtures = knownFixtures();

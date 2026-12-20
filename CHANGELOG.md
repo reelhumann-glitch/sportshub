@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0
+
+- Both setup wizards now offer a searchable Favourites row with live and upcoming games, display controls and team selection.
+- Live Now uses cached provider listings and schedules. Stream checks run when a game opens. Independently confirmed games can stay visible for ten minutes after kickoff while streams appear.
+- Expanded team and competition recognition, added optional sport rows and improved filtering of combat listings and placeholders.
+- Improved event ID decoding, artwork caching, stream selection and error diagnostics.
+- The self-hosted updater now targets 1.0.0. Keep your existing Worker and its variables when upgrading.
+
 ## 0.5.1
 
 - Recognize UEFA Conference League and Europa League matches as soccer, including the former Europa Conference League name. Route them to their matching league catalogs. Hide generic NBA channel cards without a matchup while keeping named games.

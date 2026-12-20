@@ -223,7 +223,7 @@ export async function rankStreams(candidates, { preferEnglish = true, quick = fa
     metrics.playlistsChecked = started;
     metrics.dead = entries.filter(entry => entry.state === 'dead').length;
     metrics.resolutionExcluded = entries.filter(entry => entry.state !== 'dead'
-      && entry.quality.height && entry.quality.height < minimumHeight).length;
+      && (entry.quality.height ? entry.quality.height < minimumHeight : !keepUnknown)).length;
     metrics.duplicates = 0;
   }
   const verifiedOrder = (a, b) => Number(b.state === 'verified') - Number(a.state === 'verified');

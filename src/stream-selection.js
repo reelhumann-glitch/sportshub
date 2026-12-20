@@ -10,7 +10,7 @@ function isEnglishStream(stream) {
 }
 function isUsableStream(stream, preference) {
   return !!stream && !isPromo(stream) && !stream.externalUrl && !!(stream.url || stream.infoHash || stream.ytId)
-    && streamLanguageAllowed(classifyLanguage(stream), preference);
+    && (preference === 'any' || streamLanguageAllowed(classifyLanguage(stream), preference));
 }
 function externalMediaStream(stream) {
   if (typeof stream?.externalUrl !== 'string') return null;
@@ -37,8 +37,8 @@ async function sourceStreams(src, env, timeout, diagnostic) {
     const raw = arr(data.streams);
     const externalMedia = raw.map(externalMediaStream).filter(stream => isUsableStream(stream, 'any'));
     const playable = [...raw.filter(stream => isUsableStream(stream, 'any')), ...externalMedia];
-    const usable = playable.filter(stream => streamLanguageAllowed(classifyLanguage(stream), env.SPORTHUB_STREAM_LANGUAGES));
     if (diagnostic) {
+      const usable = playable.filter(stream => streamLanguageAllowed(classifyLanguage(stream), env.SPORTHUB_STREAM_LANGUAGES));
       const notices = raw.filter(stream => stream?.externalUrl).map(stream =>
         [stream.name, stream.title, stream.description].join(' '));
       Object.assign(diagnostic, {
@@ -80,6 +80,7 @@ async function fetchStreams(sourceIds, env, diagnostics, timeout = 12000, preloa
     if (early && diagnostics?.[index]) Object.assign(diagnostics[index], early.diagnostic);
     const group = streams.map(stream => ({ stream, provider: PROVIDER_LABELS[src.provider], ...classifyLanguage(stream) }));
     completed.set(index, group);
+    if (!waitUntil || env.SPORTHUB_FAST_RESPONSES !== 'true') return;
     for (const candidate of group) {
       if (candidate.codes.includes('en') && streamLanguageAllowed(candidate, env.SPORTHUB_STREAM_LANGUAGES)
           && advertisedQuality(candidate.stream).height >= Math.max(720, parseInt(env.SPORTHUB_MIN_STREAM_RESOLUTION, 10) || 0)
@@ -88,8 +89,17 @@ async function fetchStreams(sourceIds, env, diagnostics, timeout = 12000, preloa
     if (enough.size >= 3) signalReady();
   });
   const all = Promise.allSettled(tasks);
+  const onDemand = env.SPORTHUB_CATALOG_FIRST === 'true' && waitUntil && tasks.length > 1;
+  let bounded = false;
   if (waitUntil && env.SPORTHUB_FAST_RESPONSES === 'true') {
-    await Promise.race([all, ready]);
+    let deadline;
+    if (onDemand) {
+      await Promise.race([all, ready, new Promise(resolve => {
+        deadline = setTimeout(() => { bounded = true; resolve(); }, Math.max(0, started + 3500 - performance.now()));
+      })]);
+      clearTimeout(deadline);
+      if (bounded) waitUntil(all);
+    } else await Promise.race([all, ready]);
     if (enough.size >= 3 && completed.size < tasks.length) {
       const onlySlow = sourceIds.every((src, i) => completed.has(i) || slow.has(src));
       const grace = onlySlow ? 350 : 1200;
@@ -124,7 +134,7 @@ async function fetchStreams(sourceIds, env, diagnostics, timeout = 12000, preloa
     });
   };
   const ranked = await rank();
-  if (returned === tasks.length || metrics.englishHD >= 3) return ranked;
+  if (returned === tasks.length || metrics.englishHD >= 3 || (bounded && ranked.length)) return ranked;
   // A playlist can invalidate advertised quality. Give late alternatives their full window.
   await all;
   if (selection) selection.returnedSources = completed.size;

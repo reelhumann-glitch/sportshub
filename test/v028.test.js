@@ -4,6 +4,39 @@ import worker,{eventFrom,manifest,makeId,parseId,isUsableStream,appendPath,metaO
 import { rankStreams } from '../src/stream-quality.js';
 import { optionalSports } from '../docs/catalogs.js';
 
+test('Favourites reuses Live Now listings and playback IDs without stream probes', async t => {
+  const fixtures = mockSchedule(t, []);
+  const entries = new Map();
+  let scans = 0, probes = 0;
+  const env = { SPORTHUB_CATALOG_FIRST:'true', SPORTHUB_POSTED_SCHEDULES:'false',
+    SPORTHUB_CATALOGS:'live_now,upcoming_today,league_nfl',
+    SPORTHUB_FAVOURITES:'nfl-buffalo-bills', NUVIO_MANIFEST_URL:'https://listing.test/manifest.json' };
+  t.mock.method(globalThis, 'fetch', async input => {
+    const url = new URL(input);
+    if (url.hostname !== 'listing.test') return fixtures(url);
+    if (!url.pathname.includes('/catalog/')) { probes++; return Response.json({streams:[]}); }
+    scans++;
+    return Response.json({metas:[
+      {id:'game',name:'LIVE: Buffalo Bills vs Kansas City Chiefs',league:'NFL'},
+      {id:'other',name:'LIVE: Miami Dolphins vs New York Jets',league:'NFL'}
+    ]});
+  });
+  const get = async path => (await worker.fetch(new Request('https://home.test/' + path + '.json'), env, {
+    metadataCache: {
+      async match(key) { return entries.get(key.url)?.clone(); },
+      async put(key, value) { entries.set(key.url, value.clone()); }
+    }
+  })).json();
+  assert.equal((await get('manifest')).catalogs[0].id,'favourites');
+  const live = await get('catalog/tv/live_now');
+  const fav = await get('catalog/tv/favourites');
+  assert.equal(live.metas.length,2);
+  assert.equal(fav.metas.length,1);
+  assert.equal(fav.metas[0].id,live.metas.find(m=>m.name.includes('Bills')).id);
+  assert.equal(scans,1);
+  assert.equal(probes,0);
+});
+
 function scheduleFixture(id, name, sport, league = '', options = {}) {
   const [home, away] = name.split(' vs ');
   return { idEvent: id, strTimestamp: '2026-11-23T22:30:00Z', strStatus: 'Live',
@@ -1285,11 +1318,12 @@ test('channel-backed shows require the broadcast window and expire at its end', 
     if (url.hostname !== 'channel-upstream.test') return Response.json({ events: [] });
     if (url.pathname.includes('/catalog/')) return Response.json({ metas: [
       { id: 'impact', name: 'LIVE: TNA iMPACT!', category: 'MMA' },
+      ...['WWE', 'UFC', 'UFC LIVE', '🥊 WWE Friday Night SmackDown', 'WWE Raw', 'WWE NXT', 'AEW Dynamite', 'All Elite Wrestling: Collision'].map((name, i) => ({ id: 'placeholder' + i, name: 'LIVE: ' + name, category: 'MMA' })),
       { id: 'weekly', name: 'LIVE: WWE Weekly Showcase', category: 'MMA' },
       { id: 'unknown', name: 'LIVE: WWE Unknown Show', category: 'MMA' },
       { id: 'fight', name: 'LIVE: UFC 400: Smith vs Jones', category: 'MMA' }
     ] });
-    const description = url.pathname.endsWith('/fight.json') ? 'Dedicated event feed' : '📡 AMC';
+    const description = url.pathname.includes('placeholder') || url.pathname.endsWith('/fight.json') ? 'Dedicated event feed' : '📡 AMC';
     return Response.json({ streams: [{ description, url: 'https://video.test/play.mp4' }] });
   });
   const env = {

@@ -61,6 +61,18 @@ export const uefaSoccerLeagues = [
   ['conference_league', 'UEFA Conference League', /^(?:uefa )?(?:europa )?conference league$/, 'uefa.europa.conf']
 ];
 
+export const detailCatalogs = [
+  ['handball','🤾','Handball'], ['table_tennis','🏓','Table Tennis'],
+  ['badminton','🏸','Badminton'], ['field_hockey','🏑','Field Hockey'],
+  ['floorball','🏑','Floorball'], ['water_polo','🤽','Water Polo'],
+  ['swimming','🏊','Swimming & Diving'], ['athletics','🏃','Athletics'],
+  ['wrestling','🤼','Wrestling','mma'], ['curling','🥌','Curling','winter'],
+  ['billiards','🎱','Billiards & Pool'], ['esports','🎮','Esports'],
+  ['horse_racing','🏇','Horse Racing'], ['martial_arts','🥋','Martial Arts','mma']
+].map(([key, icon, detail, sport = 'other']) => ({
+  id: 'sport_' + key, name: icon + ' ' + detail, detail, sport, extra: [], optional: true
+}));
+
 export const catalogs = [
   { id: 'live_now', name: '🔴 Live Now', extra: [{ name: 'genre', isRequired: false }] },
   { id: 'upcoming_today', name: 'Upcoming Today', extra: [] },
@@ -70,6 +82,7 @@ export const catalogs = [
       id: `league_${id}`, name: `${icon} ${league}`, extra: [], sport, league
     }))
   ]),
+  ...detailCatalogs,
   ...[...lowerSoccerLeagues, ...uefaSoccerLeagues].map(([key, league]) => ({
     id: 'league_' + key, name: '⚽ ' + league, extra: [], sport: 'soccer', league
   })),
@@ -92,5 +105,8 @@ export function expandCatalogIds(ids) {
 export function enabledCatalogs(value = '') {
   const selected = new Set(expandCatalogIds(String(value).split(',').map(id => id.trim())));
   const matches = catalogs.filter(catalog => selected.has(catalog.id));
-  return matches.length ? matches : standardCatalogs;
+  const rows = matches.length ? matches : standardCatalogs;
+  return rows.map(row => row.detail || row.league ? row : { ...row,
+    excludeDetails: rows.filter(child => child.detail && child.sport === row.sport).map(child => child.detail),
+    excludeMLB: row.id === 'sport_baseball' && selected.has('league_mlb') });
 }

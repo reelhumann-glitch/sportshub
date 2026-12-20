@@ -6,7 +6,7 @@ function unb64url(text) { const s = text.replace(/-/g, '+').replace(/_/g, '/'); 
 const fields = {
   n: 'name', d: 'description', c: 'competition', g: 'category', s: 'sport', l: 'sportLabel',
   a: 'teamA', b: 'teamB', x: 'badgeA', y: 'badgeB', f: 'fallbackBadgeA', h: 'fallbackBadgeB',
-  t: 'start', z: 'timeLabel', u: 'upcoming'
+  t: 'start', z: 'timeLabel', u: 'upcoming', w: 'pendingStream'
 };
 
 export function makeId(event) {
@@ -30,26 +30,30 @@ function expand(data) {
   return event;
 }
 
-export function parseId(id) {
-  if (typeof id !== 'string' || !id.startsWith('sh_') || id.length > 65536) return null;
+export function parseId(id, failure) {
+  const invalid = reason => { if (failure) failure.reason = reason; return null; };
+  if (typeof id !== 'string' || !id.startsWith('sh_') || id.length > 65536) return invalid('id_length');
   try {
-    const event = expand(JSON.parse(unb64url(id.slice(3))));
+    const data = JSON.parse(unb64url(id.slice(3)));
+    if (data?.v !== 1 && data?.v !== 2) return invalid('id_version');
+    const event = expand(data);
     if (!event || (event.start != null && !Number.isFinite(event.start))
-        || (event.upcoming != null && typeof event.upcoming !== 'boolean')) return null;
+        || (event.pendingStream != null && typeof event.pendingStream !== 'boolean')
+        || (event.upcoming != null && typeof event.upcoming !== 'boolean')) return invalid('id_schema');
     for (const field of Object.values(fields)) {
-      if (field === 'start' || field === 'upcoming' || event[field] == null) continue;
-      if (typeof event[field] !== 'string' || event[field].length > 8192) return null;
+      if (field === 'start' || field === 'upcoming' || field === 'pendingStream' || event[field] == null) continue;
+      if (typeof event[field] !== 'string' || event[field].length > 8192) return invalid('id_field');
     }
     if (event.sources != null) {
-      if (!Array.isArray(event.sources) || event.sources.length > 128) return null;
+      if (!Array.isArray(event.sources) || event.sources.length > 128) return invalid('id_sources');
       for (const source of event.sources) {
         if (typeof source?.provider !== 'string' || source.provider.length > 32
             || typeof source.id !== 'string' || !source.id || source.id.length > 16384
-            || (source.viaAio != null && typeof source.viaAio !== 'boolean')) return null;
+            || (source.viaAio != null && typeof source.viaAio !== 'boolean')) return invalid('id_sources');
       }
     }
     return event;
   } catch {
-    return null;
+    return invalid('id_encoding');
   }
 }

@@ -28,14 +28,20 @@ async function providerCatalog(p, env, filter = true, aioCatalog) {
   if (!Array.isArray(data?.metas)) throw new Error('Invalid catalog response');
   const sportHint = p.key === 'PP' ? penguPlaySport(aioCatalog || '')
     : p.key === 'NUVIO' ? nuvioCatalogSport(aioCatalog || '') : undefined;
-  const events = data.metas.map(x => eventFrom(x, p.key, filter, sportHint)).filter(Boolean);
+  const events = [];
+  for (const item of data.metas) {
+    try {
+      const event = eventFrom(item, p.key, filter, sportHint, aioCatalog);
+      if (event) events.push(event);
+    } catch { /* A malformed provider card must not discard its siblings. */ }
+  }
   const fallbackSources = p.key === 'CNC' && CNC_SD_CATALOG.test(aioCatalog || '')
     ? data.metas.flatMap(cncSdSource) : [];
   if (aioCatalog) for (const event of events) event.sourceIds[0].viaAio = true;
   return { events, fallbackSources, catalogEntries: data.metas.length };
 }
 function aioCatalogs(manifest, provider, sport) {
-  return arr(manifest?.catalogs).filter(entry => entry.type === provider.type &&
+  return arr(manifest?.catalogs).filter(entry => typeof entry?.id === 'string' && entry.type === provider.type &&
     !/highlights?|replays?/i.test(`${entry.id} ${entry.name || ''}`) &&
     (entry.id === provider.catalog || String(entry.id).endsWith(`.${provider.catalog}`) ||
       (provider.key === 'PP' && penguPlaySport(entry.id) && (!sport || penguPlaySport(entry.id) === sport)) ||
@@ -44,15 +50,16 @@ function aioCatalogs(manifest, provider, sport) {
       (provider.key === 'CNC' && (CNC_SD_CATALOG.test(entry.id) || /(?:^|\.)cnc_[a-z]+LiveEvents_tv$/i.test(entry.id)))));
 }
 async function aioManifest(env) {
-  return fetchJson(env.AIOSTREAMS_MANIFEST_URL, 6000, {
+  return fetchJson(env.AIOSTREAMS_MANIFEST_URL, env.SPORTHUB_CATALOG_FIRST === 'true' ? 1600 : 6000, {
     cacheEverything: true, cacheTtlByStatus: { '200-299': 90, '400-599': 0 }
   }, env.FETCH_AIOSTREAMS);
 }
-async function catalogForProvider(provider, env, manifest, filter = true, sport, takeFetch = () => true) {
+async function catalogForProvider(provider, env, manifest, filter = true, sport, takeFetch = () => true, report) {
   const catalogs = aioCatalogs(manifest, provider, sport).filter(() => takeFetch());
   if (catalogs.length) {
     const results = await Promise.allSettled(catalogs.map(catalog => providerCatalog(provider, env, filter, catalog.id)));
     const available = results.filter(result => result.status === 'fulfilled');
+    if (report && available.length < results.length) report.failed = true;
     if (available.length) return {
       transport: 'AIOStreams',
       events: available.flatMap(result => result.value.events),
@@ -65,6 +72,10 @@ async function catalogForProvider(provider, env, manifest, filter = true, sport,
 }
 async function discoverLiveEvents(env, checkAllAddOnCards, checkScoreboard, progress) {
   const manifest = env.AIOSTREAMS_MANIFEST_URL ? await aioManifest(env).catch(() => null) : null;
+  if (env.AIOSTREAMS_MANIFEST_URL && !Array.isArray(manifest?.catalogs)) {
+    if (progress) progress.manifestFailed = true;
+    if (!AIO_PROVIDERS.some(provider => env[provider.env])) return null;
+  }
   const choices = ['NUVIO', 'PP', 'CNC'].map(key => {
     const provider = AIO_PROVIDERS.find(candidate => candidate.key === key);
     const catalog = aioCatalogs(manifest, provider).find(entry =>
@@ -134,8 +145,11 @@ function cncSdSource(item) {
     ? [{ teamA, teamB, source: { provider: 'CNC', id: item.id, viaAio: true } }]
     : [];
 }
-async function allEvents(env, fixtureData = [], sport) {
-  const manifest = env.AIOSTREAMS_MANIFEST_URL ? await aioManifest(env).catch(() => null) : null;
+async function allEvents(env, fixtureData = [], sport, report) {
+  const manifest = env.AIOSTREAMS_MANIFEST_URL ? await aioManifest(env).catch(() => {
+    if (report) report.failed = true;
+    return null;
+  }) : null;
   const configured = AIO_PROVIDERS.filter(p => env[p.env] || aioCatalogs(manifest, p, sport).length);
   // Leave room for the stream endpoints and playlist checks in the same request.
   let remaining = 9;
@@ -149,15 +163,17 @@ async function allEvents(env, fixtureData = [], sport) {
   // CNCVerse can advertise many catalogs. Give the other providers their turn first.
   const cnc = configured.find(provider => provider.key === 'CNC');
   lookups.push(...configured.filter(provider => provider !== cnc)
-    .map(provider => catalogForProvider(provider, env, manifest, false, sport, takeFetch)));
-  if (cnc) lookups.push(catalogForProvider(cnc, env, manifest, false, sport, takeFetch));
+    .map(provider => catalogForProvider(provider, env, manifest, false, sport, takeFetch, report)));
+  if (cnc) lookups.push(catalogForProvider(cnc, env, manifest, false, sport, takeFetch, report));
   const [results, fixtures] = await Promise.all([
     Promise.allSettled(lookups),
     fixtureData
   ]);
+  if (report && results.some(r => r.status === 'rejected')) report.failed = true;
   const events = results.flatMap(r => r.status === 'fulfilled' ? r.value.events : []);
   const live = mergeEvents(events.filter(event => event.provider !== 'STREMVERSE').flatMap(event => {
     const fixture = findFixture(event, fixtures);
+    if (fixtures.length === 1 && sport && !fixture && event.sport !== 'other') return [];
     if (!fixture && event.provider === 'CNC' && event.sport === 'other' && !decodeCnc(event.id)) return [];
     const updated = fixture ? { ...event, ...fixture } : event;
     if (fixture) mergeBadges(updated, event);

@@ -1,4 +1,4 @@
-const currentRelease = '0.5.1';
+const currentRelease = '1.0.0';
 const repo = 'https://github.com/reelhumann-glitch/sportshub';
 const form = document.querySelector('#check-update');
 const input = document.querySelector('#worker-url');
@@ -38,7 +38,7 @@ async function latestRelease() {
     if (response.ok) {
       const release = await response.json();
       const tag = release.tag_name;
-      if (parts(tag)) {
+      if (parts(tag) && !olderThan(tag, currentRelease)) {
         const bundle = release.assets?.find(asset => asset.name === `SportsHub-${tag}.zip`);
         return { version: tag.replace(/^v/, ''), zip: bundle?.browser_download_url || `${repo}/archive/refs/tags/${tag}.zip` };
       }

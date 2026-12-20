@@ -1,3 +1,5 @@
+import { preferences } from './favourites.js';
+import { teams } from './team-index.js';
 import { catalogs, expandCatalogIds, optionalSports, sports } from '../docs/catalogs.js';
 import { languages } from '../docs/languages.js';
 import { parseId } from './index.js';
@@ -89,7 +91,7 @@ export async function observe(db, token, route, status, start, stream, now = Dat
   if (!ok || route === 'stream' || Math.random() < 0.05) {
     const ms = Math.max(0, now - start);
     const outcome = !ok ? (stream?.reason || 'error') : route !== 'stream' ? 'sample' :
-      !stream ? 'unknown' : stream.count ? 'available' : 'empty';
+      !stream ? 'unknown' : stream.count ? 'available' : stream.reason || 'empty';
     tasks.push(db.prepare(`INSERT INTO diagnostic_requests VALUES (?,?,?,?,1,?,?,?,?)
       ON CONFLICT(day,route,status,outcome) DO UPDATE SET hits=hits+1,
       upstream_errors=upstream_errors+excluded.upstream_errors,
@@ -246,12 +248,22 @@ function manifestLink(origin, token) {
   return new URL('/p/' + token + '/manifest.json', origin).href;
 }
 
+function profilePreferences(input, previous = {}) {
+  try {
+    return {
+      favourites: preferences(input.favourites ?? previous.favourites),
+      hideEmpty: (input.hideEmpty ?? previous.hideEmpty) === true,
+      hideCollege: (input.hideCollege ?? previous.hideCollege) === true
+    };
+  } catch { throw new RequestError('Check your favourite teams and display choices.'); }
+}
+
 async function profileInput(request) {
   if (request.headers.get('content-type')?.split(';')[0] !== 'application/json') {
     throw new RequestError('Expected a JSON request.', 415);
   }
   try {
-    const value = await readJson(request, 8192);
+    const value = await readJson(request, 32768);
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid object');
     return value;
   } catch {
@@ -280,12 +292,13 @@ async function profileApi(request, url, env, networkFetch) {
     const manifestUrl = await validateManifest(input.manifestUrl, url.hostname, networkFetch);
     const installToken = newToken(), manageToken = newToken();
     const [installHash, manageHash] = await Promise.all([tokenHash(installToken), tokenHash(manageToken)]);
-    const config = await encryptConfig(secret, installHash, { installToken, manifestUrl });
+    const choices = profilePreferences(input);
+    const config = await encryptConfig(secret, installHash, { installToken, manifestUrl, ...choices });
     await db.prepare('INSERT INTO profiles (install_hash, manage_hash, encrypted_config, catalogs, stream_languages, time_zone, clock_format, stream_resolution) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
       .bind(installHash, manageHash, config, JSON.stringify(rows), streamLanguages, timeZone, clockFormat, streamResolution).run();
     return reply({
       installUrl: manifestLink(url.origin, installToken), manageUrl: url.origin + '/#manage=' + manageToken,
-      catalogs: rows, streamLanguages, timeZone, clockFormat, streamResolution
+      ...choices, catalogs: rows, streamLanguages, timeZone, clockFormat, streamResolution
     }, 201);
   }
   const token = request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]{32})$/)?.[1];
@@ -312,11 +325,12 @@ async function profileApi(request, url, env, networkFetch) {
     clockFormat = profileClockFormat(input.clockFormat ?? clockFormat);
     streamResolution = resolutionPreference(input.streamResolution ?? streamResolution);
     if (input.manifestUrl) config.manifestUrl = await validateManifest(input.manifestUrl, url.hostname, networkFetch);
+    Object.assign(config, profilePreferences(input, config));
     const encrypted = await encryptConfig(secret, row.install_hash, config);
     await db.prepare('UPDATE profiles SET encrypted_config = ?, catalogs = ?, stream_languages = ?, time_zone = ?, clock_format = ?, stream_resolution = ? WHERE manage_hash = ?')
       .bind(encrypted, JSON.stringify(rows), streamLanguages, timeZone, clockFormat, streamResolution, manageHash).run();
   }
-  return reply({ installUrl: manifestLink(url.origin, config.installToken), catalogs: rows, streamLanguages, timeZone, clockFormat, streamResolution });
+  return reply({ ...profilePreferences({}, config), installUrl: manifestLink(url.origin, config.installToken), catalogs: rows, streamLanguages, timeZone, clockFormat, streamResolution });
 }
 
 async function artworkCacheKey(url, path) {
@@ -327,7 +341,7 @@ async function artworkCacheKey(url, path) {
   const { sport, category, competition, name, teamA, teamB, badgeA, badgeB, fallbackBadgeA, fallbackBadgeB } = event;
   // Include the artwork inputs only. Profile links and provider IDs must stay out of the key.
   const key = await tokenHash(JSON.stringify([
-    match[1], sport, category, competition, name, teamA, teamB,
+    match[1], sport, event.sportLabel, category, competition, name, teamA, teamB,
     badgeA, badgeB, fallbackBadgeA, fallbackBadgeB, Boolean(event.upcoming),
     event.upcoming ? event.timeLabel : null
   ]));
@@ -335,16 +349,20 @@ async function artworkCacheKey(url, path) {
 }
 
 export function hostedWorker(addon, networkFetch = (...args) => fetch(...args)) {
+  // Collapse concurrent misses for identical artwork only. Never share a
+  // response body stream, request context, or provider credentials across calls.
+  const renders = new Map();
   return {
     async fetch(request, env, context) {
       const start = Date.now();
       let track;
       try {
         const url = new URL(request.url);
+        if (url.pathname === '/api/teams' && request.method === 'GET') return reply(teams);
         if (url.pathname === '/api/catalogs' && request.method === 'GET') return reply(catalogData);
         if (url.pathname === '/api/languages' && request.method === 'GET') return reply(languageOptions);
         if (url.pathname === '/api/profile') return await profileApi(request, url, env, networkFetch);
-        if (['/', '/index.html', '/setup.js', '/setup.css'].includes(url.pathname) && request.method === 'GET') {
+        if (['/', '/index.html', '/setup.js', '/setup.css', '/favourites.js', '/favourites.css'].includes(url.pathname) && request.method === 'GET') {
           const asset = await env.HOSTED_ASSETS.fetch(request);
           const headers = new Headers(asset.headers);
           headers.set('referrer-policy', 'no-referrer');
@@ -352,7 +370,7 @@ export function hostedWorker(addon, networkFetch = (...args) => fetch(...args)) 
           headers.set('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
           return new Response(asset.body, { status: asset.status, headers });
         }
-        const route = /^\/p\/([^/]+)(\/(?:manifest\.json|(?:catalog|stream|meta|artwork)\/.+))$/.exec(url.pathname);
+        const route = /^\/p\/([^/]+)(\/(?:manifest\.json|diagnostics\/recognition\.json|(?:catalog|stream|meta|artwork)\/.+))$/.exec(url.pathname);
         if (!route || !tokenPattern.test(route[1])) throw new RequestError('Not found.', 404);
         if (request.method === 'OPTIONS') {
           return new Response(null, { status: 204, headers: {
@@ -368,8 +386,12 @@ export function hostedWorker(addon, networkFetch = (...args) => fetch(...args)) 
         } });
         let stream;
         const kind = route[2].split('/', 2)[1];
-        if (context?.waitUntil && kind !== 'manifest.json' && env.HOSTED_DIAGNOSTICS !== 'off') {
+        if (context?.waitUntil && kind !== 'manifest.json' && kind !== 'diagnostics' && env.HOSTED_DIAGNOSTICS !== 'off') {
           track = status => {
+            if (status === 404 && (kind === 'meta' || kind === 'stream')) {
+              const [, , type, item] = route[2].split('/');
+              stream = { reason: !['tv','series'].includes(type) ? 'other_type' : !item?.startsWith('sh_') ? 'foreign_id' : 'other_path' };
+            }
             if (status === 404 && kind === 'catalog') {
               const parts = route[2].split('/');
               const id = parts[3]?.replace(/\.json$/, '');
@@ -390,32 +412,57 @@ export function hostedWorker(addon, networkFetch = (...args) => fetch(...args)) 
           if (result) artworkStatus = 'HIT';
         }
         const render = async () => {
-          const { manifestUrl } = await decryptConfig(env.HOSTED_PROFILE_KEY, row);
+          const { manifestUrl, favourites, hideEmpty, hideCollege } = kind === 'artwork' || kind === 'meta'
+            ? {} : await decryptConfig(env.HOSTED_PROFILE_KEY, row);
           const runtime = {
             AIOSTREAMS_MANIFEST_URL: manifestUrl,
+            SPORTHUB_FAVOURITES: favourites,
+            SPORTHUB_HIDE_EMPTY_LEAGUES: String(!!hideEmpty),
+            SPORTHUB_HIDE_COLLEGE_GAMES: String(!!hideCollege),
+            SPORTHUB_CATALOG_FIRST: 'true',
             SPORTHUB_CATALOGS: JSON.parse(row.catalogs).join(','),
             SPORTHUB_STREAM_LANGUAGES: row.stream_languages,
             SPORTHUB_TIME_ZONE: row.time_zone,
             SPORTHUB_CLOCK_FORMAT: row.clock_format,
             SPORTHUB_MIN_STREAM_RESOLUTION: row.stream_resolution,
             SPORTHUB_HOSTED: true,
-            onStreamResult: track && kind === 'stream' ? (count, upstream) => { stream = { count, upstream }; } : undefined,
+            onStreamResult: track && kind === 'stream' ? (count, upstream, reason) => { stream = { count, upstream, reason }; } : undefined,
             SPORTHUB_CHECK_LIVE_ADDON_STREAMS: 'true',
             SPORTHUB_CHECK_SCOREBOARD_STREAMS: 'true',
-            SPORTHUB_FAST_RESPONSES: env.SPORTHUB_FAST_RESPONSES,
+            SPORTHUB_FAST_RESPONSES: 'true',
             SPORTHUB_POSTED_SCHEDULES: env.SPORTHUB_POSTED_SCHEDULES ?? 'false',
-            FETCH_AIOSTREAMS: upstreamFetch(new URL(manifestUrl), networkFetch)
+            FETCH_AIOSTREAMS: manifestUrl && upstreamFetch(new URL(manifestUrl), networkFetch)
           };
           const publicBase = url.origin + '/p/' + route[1];
           url.pathname = route[2];
           return addon.fetch(new Request(url, { method: 'GET' }), runtime, context, { publicBase });
         };
         if (!result) {
-          result = await render();
-          if (cacheKey) {
-            artworkStatus = 'MISS';
-            if (result.ok && result.headers.get('content-type') === 'image/png') {
-              context.waitUntil(cache.put(cacheKey, result.clone()).catch(() => {}));
+          if (!cacheKey) result = await render();
+          else {
+            const pending = renders.get(cacheKey);
+            if (pending) {
+              const shared = await pending.catch(() => null);
+              if (shared) {
+                result = new Response(shared.bytes, { headers: shared.headers });
+                artworkStatus = 'SHARED';
+              }
+            }
+            if (!result) {
+              artworkStatus = 'MISS';
+              const job = (async () => {
+                result = await render();
+                if (!result.ok || result.headers.get('content-type') !== 'image/png') return null;
+                const bytes = await result.arrayBuffer();
+                const headers = { 'content-type': 'image/png',
+                  'cache-control': result.headers.get('cache-control') || 'public, max-age=60' };
+                result = new Response(bytes, { headers: result.headers });
+                context.waitUntil(cache.put(cacheKey, new Response(bytes, { headers })).catch(() => {}));
+                return { bytes, headers };
+              })();
+              if (renders.size < 32 && !renders.has(cacheKey)) renders.set(cacheKey, job);
+              try { await job; }
+              finally { if (renders.get(cacheKey) === job) renders.delete(cacheKey); }
             }
           }
         }
@@ -435,6 +482,7 @@ export function hostedWorker(addon, networkFetch = (...args) => fetch(...args)) 
         track?.(result.status);
         return response;
       } catch (error) {
+        if (!(error instanceof RequestError)) console.warn('Hosted request failed', error?.name || 'Error');
         track?.(error instanceof RequestError ? error.status : 503);
         if (error instanceof RequestError) return reply({ error: error.message }, error.status);
         return reply({ error: 'Sport-O-Hub could not complete this request. Please try again.' }, 503);

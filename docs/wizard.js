@@ -1,4 +1,6 @@
-import { catalogs, standardCatalogs } from './catalogs.js';
+import { teamPicker } from './favourites.js?v=1.0.0';
+import { teams } from './team-index.js?v=1.0.0';
+import { catalogs, standardCatalogs } from './catalogs.js?v=1.0.0';
 import { languages } from './languages.js';
 
 const timeZonePicker = document.querySelector('#time-zone');
@@ -52,7 +54,15 @@ function selectedCatalogs() {
   return catalogs.filter(row => enabled.has(row.id));
 }
 
+const picker = teamPicker($('#favourites'), teams, {}, value => {
+  $('#favourite-settings').hidden = !value.ids.length;
+  $('#favourite-value').value = JSON.stringify(value);
+});
+$('[data-copy=favourites]').onclick = () => copy($('#favourite-value').value, 'Favourites setting copied.');
 function refresh() {
+  const flags = [$('#hide-empty').checked && 'SPORTHUB_HIDE_EMPTY_LEAGUES', $('#hide-college').checked && 'SPORTHUB_HIDE_COLLEGE_GAMES'].filter(Boolean);
+  $('#row-settings').hidden = !flags.length;
+  $('#row-settings').textContent = 'In Cloudflare, set these Text variables to true — ' + flags.join(', ');
   $('#source-setup').hidden = checked('source') !== 'setup';
   choices.hidden = !custom();
   $('#catalog-preview-list').hidden = custom();
@@ -87,6 +97,7 @@ function refresh() {
 }
 
 function validatePreferences() {
+  if (!picker.valid()) { $('#favourites').open = true; notice.textContent = 'Check the Favourites display options.'; return false; }
   if (!selectedCatalogs().length) {
     notice.textContent = 'Select at least one catalog to continue.';
     $('.catalog-preview').open = true;

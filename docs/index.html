@@ -6,7 +6,8 @@
   <meta name="description" content="Self-host SportsHub on Cloudflare Workers using your GitHub repository and sports add-ons.">
   <title>SportsHub | Self-host with GitHub and Cloudflare</title>
   <link rel="stylesheet" href="wizard.css?v=worker-address">
-  <script type="module" src="wizard.js?v=selfhost-1"></script>
+  <link rel="stylesheet" href="favourites.css?v=1.0.0">
+  <script type="module" src="wizard.js?v=1.0.0"></script>
 </head>
 <body>
   <main>
@@ -75,6 +76,9 @@
             <div id="league-list" class="catalog-list"></div>
           </fieldset>
         </details>
+        <details id="favourites"></details>
+      <label><input type="checkbox" id="hide-empty"> Hide empty sport and league rows</label>
+      <label><input type="checkbox" id="hide-college"> Hide college games</label>
         <details id="language-preferences" open>
           <summary>Stream language preferences</summary>
           <fieldset class="choices">
@@ -125,6 +129,8 @@
           <button class="secondary" type="button" data-copy="resolution">Copy resolution setting</button>
         </div>
         <p>In Cloudflare, save the copied value as a text variable named <code>SPORTHUB_MIN_STREAM_RESOLUTION</code>.</p>
+        <div id="favourite-settings" class="copy-box" hidden><label for="favourite-value">Add SPORTHUB_FAVOURITES as a Text variable in your Cloudflare Worker settings.</label><input id="favourite-value" readonly><button class="secondary" type="button" data-copy="favourites">Copy favourites setting</button></div>
+        <p id="row-settings" hidden></p>
         <p id="custom-deploy" hidden>After your copy is online, open it in Cloudflare and go to <strong>Settings → Variables and Secrets</strong>. Add <code>SPORTHUB_CATALOGS</code> as a <strong>Text</strong> setting, paste the value below, then save and deploy.</p>
         <div id="catalog-value-wrap" class="copy-box" hidden>
           <label for="catalog-value">Catalog settings for Cloudflare</label>

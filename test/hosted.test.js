@@ -85,9 +85,14 @@ test('hosted profiles isolate credentials and keep the same install URL through 
     }
   };
   const requests = [];
-  const entry = { fetch(request, runtime, _context, options) {
+  let renders = 0;
+  const entry = { async fetch(request, runtime, _context, options) {
     const path = new URL(request.url).pathname;
-    if (path.startsWith('/artwork/')) return new Response('png', { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600' } });
+    if (path.startsWith('/artwork/')) {
+      renders++;
+      await new Promise(resolve => setTimeout(resolve, 15));
+      return new Response('png', { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=3600' } });
+    }
     if (path === '/catalog/tv/live_now.json') return Response.json({ metas: [] });
     if (path === '/catalog/tv/missing.json') return new Response(null, { status: 404 });
     return addon.fetch(request, runtime, options);
@@ -155,6 +160,11 @@ test('hosted profiles isolate credentials and keep the same install URL through 
     assert.equal(secondArt.headers.get('x-sporthub-artwork-cache'), 'HIT');
     assert.equal(await secondArt.text(), await firstArt.text());
     assert.equal((await send(poster(second, { upcoming: true, timeLabel: '7:00 p.m.' }))).headers.get('x-sporthub-artwork-cache'), 'MISS');
+    const prior = renders;
+    const concurrent = await Promise.all([first, second].map(profile => send(poster(profile, { name: 'New game' }))));
+    assert.equal(renders, prior + 1);
+    assert.deepEqual(concurrent.map(r => r.headers.get('x-sporthub-artwork-cache')).sort(), ['MISS', 'SHARED']);
+    assert.deepEqual(await Promise.all(concurrent.map(r => r.text())), ['png', 'png']);
     assert.ok(!JSON.stringify(first).includes('private-one'));
     const firstManifest = await (await send(first.installUrl)).json();
     assert.equal(firstManifest.name, 'Sport-O-Hub');
@@ -199,6 +209,18 @@ test('hosted profiles isolate credentials and keep the same install URL through 
       body: { catalogs: ['league_nfl', 'sport_darts'], streamLanguages: 'english' } });
     assert.deepEqual(await urls(asset), ['english.mp4', 'dual.mp4']);
     assert.deepEqual((await (await send(first.installUrl)).json()).catalogs.map(row => row.id), ['league_nfl', 'sport_darts']);
+    const favourites = { ids: ['nfl-buffalo-bills'], hideEmpty: false, includeHidden: true };
+    const changed = await send('/api/profile',{method:'PUT',token:management,
+      body:{catalogs:['live_now'], favourites}});
+    assert.equal(changed.status,200);
+    assert.equal((await changed.json()).installUrl,first.installUrl);
+    const saved = await (await send('/api/profile',{token:management})).json();
+    assert.deepEqual(saved.favourites.ids, favourites.ids);
+    assert.equal((await (await send(first.installUrl)).json()).catalogs[0].id,'favourites');
+    assert.ok(!(await (await send(second.installUrl)).json()).catalogs.some(c => c.id === 'favourites'));
+    assert.ok(!JSON.stringify(database.prepare('SELECT * FROM profiles').all()).includes('nfl-buffalo-bills'));
+    assert.equal((await send('/api/profile',{method:'PUT',token:management,
+      body:{catalogs:['live_now'],favourites:{ids:['bogus']}}})).status,400);
     const unsafe = await send('/api/profile', {
       method: 'POST', body: { manifestUrl: 'https://127.0.0.1/manifest.json', catalogs: ['live_now'] }
     });

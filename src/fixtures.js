@@ -144,7 +144,7 @@ async function scoreboardFixtures(queries, fetchJson) {
       params.set('groups', group);
       params.set('limit', '500');
     }
-    const data = await fetchJson(`https://site.api.espn.com/apis/site/v2/sports/${path}/scoreboard?${params}`, 8000, cacheOptions);
+    const data = await fetchJson(`https://site.api.espn.com/apis/site/v2/sports/${path}/scoreboard?${params}`, 8000, { ...cacheOptions, cacheTtlByStatus: { ...cacheOptions.cacheTtlByStatus, "200-299": 240 } });
     return (data.events || []).flatMap(event => {
       if (category === 'MMA' || category === 'Motorsport') {
         const sessions = category === 'MMA' ? [event] : (event.competitions || []);
@@ -413,7 +413,7 @@ export async function loadFixtures(env, fetchJson, {
     } catch { /* The edge cache is best effort. */ }
   }
   const fast = env.SPORTHUB_FAST_RESPONSES === 'true' && cacheKey && waitUntil;
-  const fresh = previous?.refreshedAt > now - minutes(10) && !previous.partial;
+  const fresh = previous?.refreshedAt > now - minutes(env.SPORTHUB_CATALOG_FIRST === 'true' ? 4 : 10) && !previous.partial;
   const canReuse = fast && previous?.refreshedAt > now - minutes(30);
   const build = async (quick, background = false) => {
     let utcDates = null;
@@ -494,22 +494,48 @@ export function publicBadge(value) {
   } catch { return ''; }
 }
 
+const MAX_BADGE_BYTES = 512000;
+const badgeRetry = new Map();
 async function badgeData(value, promotion = false) {
   const url = promotion && PROMOTION_ARTWORK.some(([, , image]) => image === value) ? value : publicBadge(value);
-  if (!url) return '';
+  if (!url || badgeRetry.get(url) > Date.now()) return '';
+  let success = false;
   try {
-    const result = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(3500),
+    const result = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(1800),
       cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': 604800, '400-599': 60 } } });
     const type = result.headers.get('content-type')?.split(';')[0];
-    if (!result.ok || !['image/png', 'image/jpeg', 'image/webp'].includes(type)) return '';
-    const bytes = new Uint8Array(await result.arrayBuffer());
-    if (bytes.length > 512000) return '';
+    if (!result.ok || !['image/png', 'image/jpeg', 'image/webp'].includes(type)
+        || Number(result.headers.get('content-length')) > MAX_BADGE_BYTES) {
+      await result.body?.cancel();
+      return '';
+    }
+    const chunks = [];
+    let length = 0;
+    for await (const chunk of result.body) {
+      length += chunk.length;
+      if (length > MAX_BADGE_BYTES) return '';
+      chunks.push(chunk);
+    }
+    if (!length) return '';
+    const bytes = new Uint8Array(length);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.length;
+    }
+    success = true;
     if (typeof bytes.toBase64 === 'function') return `data:${type};base64,${bytes.toBase64()}`;
     let binary = '';
     for (const byte of bytes) binary += String.fromCharCode(byte);
     return `data:${type};base64,${btoa(binary)}`;
   } catch {
     return '';
+  } finally {
+    if (success) badgeRetry.delete(url);
+    else {
+      if (badgeRetry.size >= 128) badgeRetry.delete(badgeRetry.keys().next().value);
+      badgeRetry.set(url, Date.now() + 30000);
+    }
   }
 }
 
@@ -579,7 +605,8 @@ export async function scoreboardPoster(event, matchup) {
     : event.sport === 'other' && /\bvolleyball\b/i.test(category) ? 'volleyball' : event.sport;
   const additional = ['other', 'winter'].includes(theme)
     ? ADDITIONAL_SCOREBOARD_THEMES.find(entry => entry.pattern.test(category))?.header : undefined;
-  const [sport, color, icon] = additional || (Object.hasOwn(SCOREBOARD_THEMES, theme) ? SCOREBOARD_THEMES[theme] : SCOREBOARD_THEMES.other);
+  const [defaultName, color, icon] = additional || (Object.hasOwn(SCOREBOARD_THEMES, theme) ? SCOREBOARD_THEMES[theme] : SCOREBOARD_THEMES.other);
+  const sport = event.sportLabel || defaultName;
   const title = event.name.trim();
   const fighters = theme === 'boxing' ? title.split(/\s+(?:vs?\.?)\s+/i) : [];
   const names = matchup ? [event.teamA, event.teamB] : fighters.length === 2 ? fighters : [title];

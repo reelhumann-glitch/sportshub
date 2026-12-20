@@ -1,3 +1,5 @@
+import { teamPicker } from './favourites.js?v=1.0.0';
+let picker;
 const timeZonePicker = document.querySelector('#time-zone');
 const availableZones = Intl.supportedValuesOf?.('timeZone') ?? ['America/Los_Angeles', 'Europe/London', 'Asia/Riyadh', 'Asia/Tokyo', 'Australia/Sydney'];
 function addTimeZone(zone) {
@@ -106,6 +108,7 @@ for (const mode of languageModes) mode.addEventListener('change', toggleLanguage
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
+  if (!picker?.valid()) { document.querySelector('#favourites').open = true; return announce('Check your Favourites display options.', true); }
   const formData = new FormData(form);
   const catalogs = formData.getAll('catalog');
   if (!catalogs.length) return announce('Select at least one catalog.', true);
@@ -121,6 +124,8 @@ form.addEventListener('submit', async event => {
   announce(manageToken ? 'Saving your profile…' : 'Checking your AIOStreams link…');
   try {
     const profile = await api('/api/profile', manageToken ? 'PUT' : 'POST', {
+      favourites: picker.value(), hideEmpty: document.querySelector("#hide-empty").checked,
+      hideCollege: document.querySelector("#hide-college").checked,
       manifestUrl: manifest.value.trim(), catalogs, streamLanguages, timeZone: timeZonePicker.value, clockFormat: clockFormatPicker.value,
       streamResolution: resolutionPicker.value + (!keepUnknownResolution.disabled && keepUnknownResolution.checked ? ',unknown' : '')
     });
@@ -175,9 +180,10 @@ for (const button of document.querySelectorAll('[data-copy]')) {
 }
 
 try {
-  const [rows, languages] = await Promise.all([api('/api/catalogs'), api('/api/languages')]);
+  const [rows, languages, teams] = await Promise.all([api('/api/catalogs'), api('/api/languages'), api('/api/teams')]);
+  let saved = {};
   if (manageToken) {
-    const profile = await api('/api/profile');
+    const profile = saved = await api('/api/profile');
     showManageMode();
     showLinks(profile);
     renderRows(rows, new Set(profile.catalogs));
@@ -193,6 +199,9 @@ try {
     renderRows(rows, new Set(['live_now', 'upcoming_today']));
     renderLanguages(languages, 'preferred');
   }
+  picker = teamPicker(document.querySelector('#favourites'), teams, saved.favourites);
+  document.querySelector('#hide-empty').checked = !!saved.hideEmpty;
+  document.querySelector('#hide-college').checked = !!saved.hideCollege;
   save.disabled = false;
 } catch (error) {
   manageBlock.hidden = true;
