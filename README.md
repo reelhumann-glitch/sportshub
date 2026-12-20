@@ -4,7 +4,8 @@ Choose how you want to run the add-on. Both options use your configured AIOStrea
 
 | Version | Who runs it? | Get started |
 | --- | --- | --- |
-| **SportsHub · Self-hosted** | You connect your GitHub repository to Cloudflare Workers and manage your own copy. | **[Set up SportsHub](https://reelhumann-glitch.github.io/sportshub/)** · [Update SportsHub](https://reelhumann-glitch.github.io/sportshub/update.html) |
+| **SportsHub · Docker** | Run on your own Linux server or NAS (AMD64 or ARM64) using Docker Compose or Portainer. | **[Docker setup wizard](https://reelhumann-glitch.github.io/sportshub/docker.html)** · [Installation and updates](docker/README.md) |
+| **SportsHub · GitHub and Cloudflare** | You connect your GitHub repository to Cloudflare Workers and manage your own copy. | **[Set up on Cloudflare](https://reelhumann-glitch.github.io/sportshub/)** · [Update Worker](https://reelhumann-glitch.github.io/sportshub/update.html) |
 | **Sport-O-Hub · Hosted beta** | We run the service. You choose your catalogs and get a private Nuvio link. No GitHub or Cloudflare account required. | **[Open hosted Sport-O-Hub](https://sportshub-hosted-beta.sportshub-live.workers.dev/)** |
 
 Already using the hosted beta? Use your private management link to change settings. Updates are automatic. [Hosted service documentation](hosted/README.md)
