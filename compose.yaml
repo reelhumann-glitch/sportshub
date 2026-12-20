@@ -1,0 +1,19 @@
+services:
+  sportshub:
+    image: ghcr.io/reelhumann-glitch/sportshub:${SPORTSHUB_TAG:-1.0.0}
+    restart: unless-stopped
+    ports:
+      - "${BIND_IP:-127.0.0.1}:7000:7000"
+    volumes:
+      - sportshub-data:/app/data
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set a long random ADMIN_PASSWORD}
+      TZ: ${TZ:-America/Toronto}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      CACHE_MB: ${CACHE_MB:-128}
+      PREWARM_SECONDS: ${PREWARM_SECONDS:-0}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+volumes:
+  sportshub-data:

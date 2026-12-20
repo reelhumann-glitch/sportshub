@@ -1,0 +1,17 @@
+**
+!Dockerfile
+!package*.json
+!src/
+!src/*.js
+!docs/
+!docs/*.js
+!docs/favourites.css
+!assets/
+!assets/AtkinsonHyperlegibleNext.ttf
+!hosted/
+!hosted/public/
+!hosted/public/setup.css
+!docker/
+!docker/*.js
+!docker/*.mjs
+!docker/index.html

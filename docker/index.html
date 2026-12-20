@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SportsHub | Docker setup</title>
+<link rel="stylesheet" href="/setup.css"><link rel="stylesheet" href="/favourites.css">
+<script type="module" src="/setup.js"></script></head>
+<body><main><h1>SportsHub <small>Docker</small></h1>
+<p>Configure this server for Nuvio. Settings stay on your Docker volume. Use a trusted AIOStreams server reachable from inside the container.</p>
+<form id="profile">
+      <label for="manifest">AIOStreams manifest URL</label>
+      <p id="manifest-sources">Use the manifest from an AIOStreams configuration with live sports add-ons enabled.</p>
+      <input id="manifest" type="url" placeholder="https://…/manifest.json" required maxlength="4096"
+        autocomplete="off" spellcheck="false" aria-describedby="manifest-sources manifest-help">
+      <p id="manifest-help">Paste the configured manifest URL from your AIOStreams install page.</p>
+      <h2>Schedule</h2>
+      <label for="time-zone">Time zone</label>
+      <select id="time-zone" aria-describedby="time-zone-help"><option value="America/New_York">America/New York (default)</option></select>
+      <p id="time-zone-help">Sets kickoff times and which games appear in Upcoming Today.</p>
+      <label for="clock-format">Clock format</label>
+      <select id="clock-format">
+        <option value="12">12-hour (7:30 p.m.)</option>
+        <option value="24">24-hour (19:30)</option>
+      </select>
+      <h2>Catalogs</h2>
+      <p>Version 1.0.0 adds Favourites and more sport rows. Saving changes keeps your install link.</p>
+      <div id="catalogs"></div>
+      <details id="favourites"></details>
+      <label><input type="checkbox" id="hide-empty"> Hide empty sport and league rows</label>
+      <label><input type="checkbox" id="hide-college"> Hide college games</label>
+      <h2>Stream resolution</h2>
+      <label for="minimum-resolution">Minimum stream resolution</label>
+      <select id="minimum-resolution">
+        <option value="0">No minimum</option>
+        <option value="720">720p</option>
+        <option value="1080">1080p</option>
+        <option value="1440">1440p</option>
+        <option value="2160">2160p (4K)</option>
+      </select>
+      <label><input type="checkbox" id="keep-unknown-resolution" checked> Keep streams with unknown resolution</label>
+      <details>
+        <summary>Missing streams or seeing different results across devices?</summary>
+        <p>Playback settings can change which streams appear and how they’re sorted. If streams are missing, try these settings one at a time. Names and availability vary by app and device.</p>
+        <p>In SportsHub, choose <strong>No minimum</strong> for resolution or enable <strong>Keep streams with unknown resolution</strong>. In your playback app, try the following.</p>
+        <ul>
+          <li>Turn on <strong>Preserve Addon Results &amp; Order</strong>.</li>
+          <li>Set <strong>Stream Sort</strong> to <strong>Default</strong>.</li>
+          <li>Turn off <strong>Cached Only</strong>.</li>
+        </ul>
+        <p>Cached-only and resolution filters can hide live streams, especially when the source doesn’t report video quality. Reopen the same event after each change to compare the results.</p>
+      </details>
+      <h2 id="languages-title">Stream languages</h2>
+      <fieldset class="language-modes" aria-labelledby="languages-title">
+        <label><input type="radio" name="language-mode" value="preferred" checked> English preferred</label>
+        <label><input type="radio" name="language-mode" value="english"> English only</label>
+        <label><input type="radio" name="language-mode" value="any"> Any language</label>
+        <label><input type="radio" name="language-mode" value="selected"> Choose languages</label>
+      </fieldset>
+      <p id="language-help">English only hides streams with an unknown language. English preferred keeps those streams and other languages while favoring English. Filters use language information from your sources.</p>
+      <fieldset id="language-options" hidden>
+        <legend>Languages to include</legend>
+        <div id="language-list"></div>
+        <label><input type="checkbox" name="include-unknown"> Include streams with unknown language</label>
+      </fieldset>
+      <button type="submit" id="save" disabled>Save settings</button></form>
+<p id="status" role="status" aria-live="polite"></p>
+<section id="result" hidden><h2>Your private SportsHub link</h2>
+<p>Paste this into Nuvio. Use an address your player can reach. Keep the link private.</p>
+<div class="link-row"><input id="install-link" readonly aria-label="Nuvio manifest link"><button type="button" data-copy="install-link">Copy link</button></div></section>
+</main></body></html>
