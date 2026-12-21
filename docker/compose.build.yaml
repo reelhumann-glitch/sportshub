@@ -1,4 +1,4 @@
 services:
   sportshub:
-    image: sportshub-local:1.0.0
+    image: sportshub-local:1.0.1
     build: .

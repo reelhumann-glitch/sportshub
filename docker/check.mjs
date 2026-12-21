@@ -41,6 +41,12 @@ try{
   const manifest=await (await fetch(saved.installUrl)).json();
   assert.equal(manifest.catalogs[0].id,'favourites');
   const id=makeId({name:'Buffalo Bills vs Miami Dolphins',teamA:'Buffalo Bills',teamB:'Miami Dolphins',sport:'football',competition:'NFL',sourceIds:[]});
+  assert.equal(manifest.version,'1.0.1');
+  const plain=makeId({sport:'soccer',name:'Match'});
+  const theme=await fetch(new URL('artwork/background/'+plain+'.png',saved.installUrl));
+  assert.equal(theme.headers.get('x-sporthub-artwork-cache'),'STATIC');
+  const bg=Buffer.from(await theme.arrayBuffer());
+  assert.deepEqual([bg.readUInt32BE(16),bg.readUInt32BE(20)],[1280,720]);
   const art=new URL('artwork/wide/'+id+'.png',saved.installUrl);
   const png=await fetch(art);
   assert.equal(png.headers.get('content-type'),'image/png');

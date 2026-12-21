@@ -381,7 +381,7 @@ const coldFixtures = new Map();
 const pendingFixtureRefreshes = new Set();
 
 export async function loadFixtures(env, fetchJson, {
-  now = Date.now(), cache, origin, waitUntil
+  now = Date.now(), cache, origin, waitUntil, prepareSchedule
 } = {}) {
   const configuredZone = env.SPORTHUB_TIME_ZONE;
   const timeZone = !configuredZone || configuredZone === defaultTimeZone
@@ -443,6 +443,10 @@ export async function loadFixtures(env, fetchJson, {
         localDate.format(middle), localDate.format(end)])];
     }
     const result = await metadataSnapshot(env, fetchJson, date, now, previous, { cache, origin, waitUntil, now, settingsHash }, quick, timeZone, utcDates, scoreboardDays);
+    if (prepareSchedule && cacheKey) {
+      result.classification = prepareSchedule(result.fixtures);
+      result.revision = crypto.randomUUID();
+    }
     if (cacheKey) {
       const save = cache.put(cacheKey, Response.json(result, {
         headers: { 'cache-control': 'public, max-age=21600' }
@@ -645,7 +649,7 @@ export async function scoreboardPoster(event, matchup) {
       <text x="${staggered ? 52 : 60}" y="${staggered ? 512 : 471}" font-size="${staggered ? 32 : 42}" font-weight="400" fill="#aebed6">${xml(status)}</text>
     </g></svg>`, { headers: {
       'content-type': 'image/svg+xml; charset=utf-8',
-      'cache-control': matchup && !graphics.every(Boolean) ? 'public, max-age=60' : 'public, max-age=3600',
+      'cache-control': matchup && [[event.badgeA,event.fallbackBadgeA],[event.badgeB,event.fallbackBadgeB]].some((pair,i)=>pair.some(Boolean) && !graphics[i]) ? 'public, max-age=60' : 'public, max-age=3600',
       'content-security-policy': "default-src 'none'; img-src data:"
   } });
 }
@@ -658,7 +662,7 @@ export async function matchupPoster(event, wide = false) {
       <rect width="${width}" height="${height}" rx="24" fill="#101a2a"/>
       <g text-anchor="middle" font-family="Arial, sans-serif" font-weight="700">
         <text x="${width / 2}" y="${height / 2 - 32}" font-size="22" fill="#a8c3eb">${xml(event.competition)}</text>
-        <text x="${width / 2}" y="${height / 2 + 20}" font-size="34" fill="#f4f7fc">No games today</text>
+        <text x="${width / 2}" y="${height / 2 + 20}" font-size="34" fill="#f4f7fc">${event.competition === 'Favourites' ? 'No favourite games today' : 'No games today'}</text>
       </g></svg>`, { headers: { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
   }
   const [badgeA, badgeB] = await Promise.all([
@@ -724,6 +728,14 @@ const BACKGROUND_STYLES = {
   mma: ['#bf283d', '#e15e42', '<path d="M959 69h213l150 150v248l-150 150H959L809 467V219zM981 130h169l113 113v200l-113 113H981L868 443V243z"/><path opacity=".45" d="M824 431l430-306M857 476l441-312M895 525l447-320M938 568l441-312"/>']
 };
 
+// Background pixels depend on the theme and the selected badge sources, not the kickoff or display names.
+export function backgroundInputs(event) {
+  const promotion = promotionArtwork(event);
+  const league = LEAGUE_LOGOS.find(([pattern])=>pattern.test(String(event.competition || '').trim()))?.[1];
+  const badges = !promotion && event.teamA && event.teamB ?
+    [event.badgeA,event.fallbackBadgeA,event.badgeB,event.fallbackBadgeB].map(publicBadge) : [];
+  return [event.sport,promotion?.[2],league,...(badges.some(Boolean) ? badges : [])];
+}
 export async function detailsBackground(event) {
   const competition = typeof event.competition === 'string' ? event.competition.trim() : '';
   const promotion = promotionArtwork(event);

@@ -7,6 +7,7 @@ COPY src/*.js ./src/
 COPY docs/catalogs.js docs/team-index.js docs/languages.js docs/favourites.js docs/favourites.css ./docs/
 COPY hosted/public/setup.css ./hosted/public/
 COPY assets/AtkinsonHyperlegibleNext.ttf ./assets/
+COPY hosted/public/themes/ ./hosted/public/themes/
 COPY docker/ ./docker/
 USER node
 ENV NODE_ENV=production

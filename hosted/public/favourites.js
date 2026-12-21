@@ -23,7 +23,7 @@ export function teamPicker(root, teams, initial = {}, changed = () => {}) {
     const line = document.createElement('label');
     const input = controls[key] = document.createElement('input');
     input.type = 'checkbox';
-    input.checked = initial[key] ?? (key !== 'includeHidden');
+    input.checked = key === 'includeHidden' && !chosen.size ? true : initial[key] ?? true;
     input.addEventListener('change', sync);
     line.append(input, document.createTextNode(' ' + label));
     root.querySelector('fieldset').append(line);

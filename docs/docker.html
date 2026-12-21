@@ -6,12 +6,12 @@
   <meta name="referrer" content="no-referrer">
   <title>SportsHub | Docker setup</title>
   <link rel="stylesheet" href="wizard.css">
-  <script type="module" src="docker.js"></script>
+  <script type="module" src="docker.js?v=1.0.1"></script>
 </head>
 <body><main>
   <header class="masthead"><a class="brand" href="./">Sports<span>Hub</span></a><a href="./">Cloudflare setup</a></header>
   <h1>SportsHub on Docker</h1>
-  <p>Run v1.0.0 on a Linux AMD64 or ARM64 host with Docker Compose. For Portainer, source builds, HTTPS and updates, see the <a href="https://github.com/reelhumann-glitch/sportshub/blob/main/docker/README.md">Docker guide</a>.</p>
+  <p>Run v1.0.1 on a Linux AMD64 or ARM64 host with Docker Compose. For Portainer, source builds, HTTPS and updates, see the <a href="https://github.com/reelhumann-glitch/sportshub/blob/main/docker/README.md">Docker guide</a>.</p>
   <div class="panel">
     <h2>1. Choose where to connect</h2>
     <p>Use localhost on this computer, or the server’s private IPv4 address for other devices on a trusted network. For HTTPS, use your reverse proxy’s domain.</p>
@@ -20,7 +20,7 @@
       <input id="url" type="url" required value="http://127.0.0.1:7000">
       <p><label for="cache">Cache limit in MB</label> <input id="cache" type="number" min="1" max="4096" required value="128"></p>
       <p><label><input type="checkbox" id="warm"> Refresh selected overview catalogs every two minutes</label></p>
-      <p><label><input type="checkbox" id="latest"> Track latest instead of 1.0.0 when pulling updates</label></p>
+      <p><label><input type="checkbox" id="latest"> Track latest instead of 1.0.1 when pulling updates</label></p>
       <button class="primary" type="submit">Download sportshub.env</button>
       <p id="notice" role="status"></p>
     </form>

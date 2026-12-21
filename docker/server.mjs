@@ -39,7 +39,11 @@ const assets = {
   '/languages.js':['../docs/languages.js','text/javascript']
 };
 function env(c) {
-  return { AIOSTREAMS_MANIFEST_URL:c.manifestUrl, SPORTHUB_CATALOGS:c.catalogs.join(','),
+  return { THEMES:{async fetch(request) {
+    const path = new URL(request.url).pathname;
+    if (!/^\/[a-z0-9_-]+\.png$/.test(path)) return new Response(null,{status:404});
+    return new Response(readFileSync(new URL('../hosted/public/themes'+path,import.meta.url)),{headers:{'content-type':'image/png'}});
+  }}, AIOSTREAMS_MANIFEST_URL:c.manifestUrl, SPORTHUB_CATALOGS:c.catalogs.join(','),
     SPORTHUB_STREAM_LANGUAGES:c.streamLanguages, SPORTHUB_MIN_STREAM_RESOLUTION:c.streamResolution,
     SPORTHUB_TIME_ZONE:c.timeZone, SPORTHUB_CLOCK_FORMAT:c.clockFormat,
     SPORTHUB_FAVOURITES:c.favourites, SPORTHUB_HIDE_EMPTY_LEAGUES:String(c.hideEmpty),

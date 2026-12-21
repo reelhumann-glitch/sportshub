@@ -14,7 +14,7 @@ field('options').addEventListener('submit', event => {
   const password = Array.from(crypto.getRandomValues(new Uint8Array(24)), b=>b.toString(16).padStart(2,'0')).join('');
   const lines = ['ADMIN_PASSWORD='+password,'PUBLIC_URL='+url.origin,
     'BIND_IP='+(proxy || local ? '127.0.0.1' : ip),'CACHE_MB='+field('cache').value,
-    'PREWARM_SECONDS='+(field('warm').checked ? 120 : 0),'SPORTSHUB_TAG='+(field('latest').checked ? 'latest':'1.0.0')];
+    'PREWARM_SECONDS='+(field('warm').checked ? 120 : 0),'SPORTSHUB_TAG='+(field('latest').checked ? 'latest':'1.0.1')];
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([lines.join('\n')+'\n'],{type:'application/octet-stream'}));
   link.download = 'sportshub.env';

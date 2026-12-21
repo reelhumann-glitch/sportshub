@@ -8,3 +8,8 @@ keep_vars = true
 type = "Data"
 globs = ["**/*.ttf"]
 fallthrough = true
+
+[assets]
+directory = "hosted/public/themes"
+binding = "THEMES"
+run_worker_first = true

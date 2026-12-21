@@ -1,6 +1,6 @@
 import { favouriteRow, favouriteGames, favouritesFor } from './favourites.js';
 import { makeId, parseId } from './event-id.js';
-import { SPORTS, OPTIONAL_SPORT_IDS, arr, sportFrom, displayEventName, cleanEventDescription, eventFrom, sameFixture, mergeEvents, matchesCatalog, scheduledEvents } from './event-matching.js';
+import { prepareSchedule, SPORTS, OPTIONAL_SPORT_IDS, arr, sportFrom, displayEventName, cleanEventDescription, eventFrom, sameFixture, mergeEvents, matchesCatalog, scheduledEvents } from './event-matching.js';
 import { PROVIDER_LABELS, PROVIDERS, fetchJson, appendPath } from './providers.js';
 import { isEnglishStream, isUsableStream, sourceStreams, streamSourceKey, fetchStreams } from './stream-selection.js';
 import { allEvents } from './provider-discovery.js';
@@ -12,6 +12,7 @@ import { catalogs, enabledCatalogs, sports } from '../docs/catalogs.js';
 const SPORT_ICONS = Object.fromEntries(sports.map(([id, , icon]) => [id, icon]));
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS', 'access-control-allow-headers': 'Content-Type' };
 function emptySport(sport) {
+  if (sport === 'favourites') return {sport, name:'No favourite games today', competition:'Favourites', description:'No games match your current Favourites settings today.', sourceIds:[]};
   const name = SPORTS.find(([id]) => id === sport)?.[1] || catalogs.find(catalog => catalog.id === sport)?.league;
   return name ? {
     sport, name: 'No games today', competition: name, releaseInfo: 'No games today',
@@ -19,6 +20,7 @@ function emptySport(sport) {
   } : null;
 }
 function isEmptySport(event) {
+  if (event?.sport === 'favourites') return event.name === 'No favourite games today';
   return event?.name === 'No games today' && Boolean(emptySport(event.sport)) && !event.teamA && !event.teamB;
 }
 function json(data, status = 200, extra = {}) { return new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...extra } }); }
@@ -34,7 +36,7 @@ function metaOf(e, origin, extension = 'svg', id = makeId(e)) {
     poster, posterShape: 'landscape', landscapePoster: poster,
     background: !empty && origin ? `${origin}/artwork/background/${id}.${extension}?style=matchup-v1` : poster,
     description: !e.upcoming && e.timeLabel ? `${description}\nScheduled start: ${e.timeLabel}` : description,
-    releaseInfo: empty ? 'No games today' : subtitle, genres: [sportName],
+    releaseInfo: empty ? e.name : subtitle, genres: [sportName],
     cast: [e.teamA, e.teamB].filter(Boolean),
     behaviorHints: { defaultVideoId: id }
   };
@@ -56,7 +58,7 @@ function visibleCatalogs(env) {
 
 function manifest(env = {}, rows = visibleCatalogs(env)) {
   return {
-    id: 'community.sportshub.live', version: '1.0.0', name: env.SPORTHUB_HOSTED ? 'Sport-O-Hub' : 'SportsHub',
+    id: 'community.sportshub.live', version: '1.0.1', name: env.SPORTHUB_HOSTED ? 'Sport-O-Hub' : 'SportsHub',
     description: 'Live sports and today’s upcoming games, with configurable stream languages.',
     resources: ['catalog', 'meta', 'stream'], types: ['tv', 'series'], idPrefixes: ['sh_'],
     catalogs: rows.map(({ id, name, extra }) => ({ type: 'tv', id, name, extra })),
@@ -71,7 +73,7 @@ export default {
       env.onStreamResult?.(0, false, 'path_encoding');
       return json({ error: 'Invalid path encoding' }, 400);
     }
-    const cacheOptions = { cache: metadataCache, origin: url.origin, waitUntil };
+    const cacheOptions = { cache: metadataCache, origin: url.origin, waitUntil, prepareSchedule };
     if (request.method === 'OPTIONS') return new Response(null, { headers: JSON_HEADERS });
     if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
     const hideEmptyLeagues = env.SPORTHUB_HIDE_EMPTY_LEAGUES === 'true';
@@ -89,7 +91,7 @@ export default {
       const schedule = await loadFixtures(scheduleEnv, fetchJson, cacheOptions).catch(() => null);
       if (!schedule) return json(manifest(env), 200, { 'cache-control': 'no-store' });
       const now = Date.now();
-      const matchingRows = fav.includeHidden ? catalogs : rows;
+      const matchingRows = fav.ids.length && fav.includeHidden ? catalogs : rows;
       const live = await liveCatalogEvents(schedule, liveEnv, matchingRows, liveOptions, now);
       const upcoming = scheduledEvents(schedule, { id: 'upcoming_today' }, env, matchingRows, now);
       const visible = rows.filter(row => row.id === 'favourites' ? !fav.hideEmpty || favouriteGames(fav, rows, live, upcoming).length : !hideEmptyLeagues || !row.sport || live.some(event => matchesCatalog(event, row))
@@ -154,7 +156,7 @@ export default {
       const search = extras.get('search')?.trim().toLowerCase();
       const sport = catalog.sport;
       const favourites = catalogId === 'favourites';
-      const includesLive = favourites || catalogId === 'live_now' || Boolean(sport);
+      const includesLive = (favourites && fav.live) || catalogId === 'live_now' || Boolean(sport);
       if (catalogFirst && includesLive) liveOptions.listings = providerListings(env, cacheOptions);
       const [fixtureData, broadcasts] = await Promise.all([
         loadFixtures(scheduleEnv, fetchJson, cacheOptions).catch(error => {
@@ -164,7 +166,7 @@ export default {
         (catalogId === 'upcoming_today' || (favourites && fav.upcoming)) && String(env.SPORTHUB_POSTED_SCHEDULES) !== 'false'
           ? postedScheduleFixtures(undefined, cacheOptions) : []
       ]);
-      const schedule = { ...fixtureData, fixtures: [...fixtureData.fixtures, ...broadcasts] };
+      const schedule = broadcasts.length ? { ...fixtureData, revision: undefined, fixtures: [...fixtureData.fixtures, ...broadcasts] } : fixtureData;
       let events;
       if (includesLive) {
         const now = Date.now();
@@ -187,15 +189,20 @@ export default {
             bySport, unresolved: unknown.map(e => e.name) }, 200, { 'cache-control': 'no-store' });
         }
         if (favourites) {
-          const upcoming = scheduledEvents(schedule, { id: 'upcoming_today' }, env, matchingRows, now);
+          const upcoming = fav.upcoming ? scheduledEvents(schedule, { id: 'upcoming_today' }, env, matchingRows, now) : [];
           events = favouriteGames(fav, availableCatalogs, live, upcoming);
+
         } else if (sport) {
           const upcoming = scheduledEvents(schedule, { ...catalog, id: 'upcoming_today' }, env, availableCatalogs, now);
           events.push(...upcoming.filter(event => !events.some(card => card.start === event.start && sameFixture(card, event))));
         }
+      } else if (favourites) {
+        const upcoming = scheduledEvents(schedule,{id:'upcoming_today'},env,fav.includeHidden ? catalogs : availableCatalogs);
+        events = favouriteGames(fav,availableCatalogs,[],upcoming);
       } else {
         events = scheduledEvents(schedule, catalog, env, availableCatalogs);
       }
+      if (favourites && !events.length && !fav.hideEmpty && !genre && !search) events.push(emptySport('favourites'));
       const metas = events.map(event => metaOf(event, publicBase || url.origin, artworkExtension))
         .filter(meta => (!genre || genre === 'all' || meta.genres.some(label => label.toLowerCase() === genre))
           && (!search || meta.name.toLowerCase().includes(search)));
@@ -226,6 +233,7 @@ export default {
         env.onStreamResult?.(0, false, failure.reason);
         return json({ streams: [] }, 400);
       }
+      if (isEmptySport(payload)) return json({ streams: [] });
       const discovery = {};
       const sources = [...arr(payload.sources)];
       const knownSources = sources.length;

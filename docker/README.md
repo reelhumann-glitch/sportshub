@@ -1,4 +1,4 @@
-# SportsHub 1.0.0 for Docker
+# SportsHub 1.0.1 for Docker
 
 Run one private SportsHub installation per container. Linux AMD64 and ARM64 images include the same catalog, stream and artwork code as the self-hosted Worker. No Cloudflare or GitHub account is required. You need Docker with Compose v2, an AIOStreams manifest containing sports add-ons and network access to your providers.
 
@@ -31,7 +31,7 @@ Compose reads these values from `.env`. Run `docker compose up -d` after edits.
 | TZ | America/Toronto | Initial time zone. Saved wizard preferences take precedence. |
 | CACHE_MB | 128 | Cached payload budget, 1–4096 MiB. Expired entries and oldest writes are evicted first. SQLite can retain freed pages for reuse. |
 | PREWARM_SECONDS | 0 | Disabled. Set 60–86400 to refresh enabled Live Now and Upcoming Today rows on startup and periodically. This adds upstream requests. Individual feeds keep their normal cache lifetimes. |
-| SPORTSHUB_TAG | 1.0.0 | The image also has v1.0.0 and latest tags. |
+| SPORTSHUB_TAG | 1.0.1 | The image also has v1.0.1 and latest tags. |
 
 **Keep this a private installation.** HTTP exposes credentials on the network. Use HTTPS for remote connections or players requiring secure URLs. Protect the admin interface and limit access to trusted devices, preferably using a private network or VPN. Keep the install link, proxy logs, volume and .env private. The install link grants add-on access. The provider URL is stored in the local settings file. Only use trusted sources.
 

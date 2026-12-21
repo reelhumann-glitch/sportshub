@@ -1,4 +1,4 @@
-import { teamPicker } from './favourites.js?v=1.0.0';
+import { teamPicker } from './favourites.js?v=1.0.1';
 let picker;
 const timeZonePicker = document.querySelector('#time-zone');
 const availableZones = Intl.supportedValuesOf?.('timeZone') ?? ['America/Los_Angeles', 'Europe/London', 'Asia/Riyadh', 'Asia/Tokyo', 'Australia/Sydney'];

@@ -1,3 +1,4 @@
+import { backgroundInputs } from './fixtures.js';
 import { initWasm, Resvg } from '@resvg/resvg-wasm';
 import wasm from '@resvg/resvg-wasm/index_bg.wasm';
 import font from '../assets/AtkinsonHyperlegibleNext.ttf';
@@ -22,18 +23,29 @@ export default {
     if (event && typeof event === 'object') {
       const { sport, category, competition, name, teamA, teamB, badgeA, badgeB, fallbackBadgeA, fallbackBadgeB } = event;
       // Only artwork inputs affect the PNG. Provider lists can change without changing the card.
-      const key = JSON.stringify([
+      const bg = png[1] === 'background' && event.name !== 'No games today' && event.sport !== 'favourites'
+        ? backgroundInputs(event) : null;
+      const key = JSON.stringify(bg || [
         png[1], sport, event.sportLabel, category, competition, name, teamA, teamB, badgeA, badgeB,
         fallbackBadgeA, fallbackBadgeB, Boolean(event.upcoming), event.upcoming ? event.timeLabel : null
       ]);
       const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
       const fingerprint = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
-      cacheKey = new URL((png[1] === 'background' ? '/_artwork-cache/background-v2/' : '/_artwork-cache/png-v1/') + fingerprint, url.origin).href;
+      cacheKey = new URL((png[1] === 'background' ? '/_artwork-cache/background-v3/' : '/_artwork-cache/png-v1/') + fingerprint, url.origin).href;
       const hit = await cache.match(cacheKey).catch(() => undefined);
       if (hit) {
         const headers = new Headers(hit.headers);
         headers.set('x-sporthub-artwork-cache', 'HIT');
         return new Response(hit.body, { headers });
+      }
+      if (bg && !bg.slice(1).some(Boolean) && /^[a-z0-9_-]+$/.test(sport) && env.THEMES?.fetch) {
+        const asset = await env.THEMES.fetch(new Request(new URL('/'+sport+'.png',url.origin))).catch(()=>null);
+        if (asset?.ok && asset.headers.get('content-type') === 'image/png') {
+          const response = new Response(asset.body,{headers:{'content-type':'image/png','cache-control':'public, max-age=86400'}});
+          context.waitUntil(cache.put(cacheKey,response.clone()).catch(()=>{}));
+          response.headers.set('x-sporthub-artwork-cache','STATIC');
+          return response;
+        }
       }
     }
 
@@ -56,7 +68,7 @@ export default {
       const response = new Response(rendered.asPng().slice(), {
         headers: {
           'content-type': 'image/png',
-          'cache-control': artwork.headers.get('cache-control')
+          'cache-control': (artwork.headers.get('cache-control') || 'public, max-age=60').replace(/max-age=3600$/, 'max-age=86400')
         }
       });
       if (cacheKey) {

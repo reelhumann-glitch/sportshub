@@ -1,6 +1,6 @@
 services:
   sportshub:
-    image: ghcr.io/reelhumann-glitch/sportshub:${SPORTSHUB_TAG:-1.0.0}
+    image: ghcr.io/reelhumann-glitch/sportshub:${SPORTSHUB_TAG:-1.0.1}
     restart: unless-stopped
     ports:
       - "${BIND_IP:-127.0.0.1}:7000:7000"

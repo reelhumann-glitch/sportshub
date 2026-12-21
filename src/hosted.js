@@ -1,3 +1,4 @@
+import { backgroundInputs } from './fixtures.js';
 import { preferences } from './favourites.js';
 import { teams } from './team-index.js';
 import { catalogs, expandCatalogIds, optionalSports, sports } from '../docs/catalogs.js';
@@ -90,7 +91,7 @@ export async function observe(db, token, route, status, start, stream, now = Dat
   if (!ok || stream?.upstream) tasks.push(unique(db, 'error', token, now));
   if (!ok || route === 'stream' || Math.random() < 0.05) {
     const ms = Math.max(0, now - start);
-    const outcome = !ok ? (stream?.reason || 'error') : route !== 'stream' ? 'sample' :
+    const outcome = !ok ? (stream?.reason || 'error') : route !== 'stream' ? (stream?.sample || 'sample') :
       !stream ? 'unknown' : stream.count ? 'available' : stream.reason || 'empty';
     tasks.push(db.prepare(`INSERT INTO diagnostic_requests VALUES (?,?,?,?,1,?,?,?,?)
       ON CONFLICT(day,route,status,outcome) DO UPDATE SET hits=hits+1,
@@ -340,12 +341,13 @@ async function artworkCacheKey(url, path) {
   if (!event || typeof event !== 'object') return null;
   const { sport, category, competition, name, teamA, teamB, badgeA, badgeB, fallbackBadgeA, fallbackBadgeB } = event;
   // Include the artwork inputs only. Profile links and provider IDs must stay out of the key.
-  const key = await tokenHash(JSON.stringify([
+  const background = match[1] === 'background' && !event.name?.startsWith('No games today') && event.sport !== 'favourites';
+  const key = await tokenHash(JSON.stringify(background ? backgroundInputs(event) : [
     match[1], sport, event.sportLabel, category, competition, name, teamA, teamB,
     badgeA, badgeB, fallbackBadgeA, fallbackBadgeB, Boolean(event.upcoming),
     event.upcoming ? event.timeLabel : null
   ]));
-  return new URL((match[1] === 'background' ? '/_artwork-cache/background-v2/' : '/_artwork-cache/png-v1/') + key, url.origin).href;
+  return new URL((match[1] === 'background' ? '/_artwork-cache/background-v3/' : '/_artwork-cache/png-v1/') + key, url.origin).href;
 }
 
 export function hostedWorker(addon, networkFetch = (...args) => fetch(...args)) {
@@ -386,6 +388,8 @@ export function hostedWorker(addon, networkFetch = (...args) => fetch(...args)) 
         } });
         let stream;
         const kind = route[2].split('/', 2)[1];
+        const detail = kind === 'artwork' ? (route[2].startsWith('/artwork/background/') ? 'background' : 'card')
+          : kind === 'catalog' ? (/^\/catalog\/tv\/(favourites|live_now|upcoming_today)[./]/.exec(route[2])?.[1] || 'sport') : null;
         if (context?.waitUntil && kind !== 'manifest.json' && kind !== 'diagnostics' && env.HOSTED_DIAGNOSTICS !== 'off') {
           track = status => {
             if (status === 404 && (kind === 'meta' || kind === 'stream')) {
@@ -395,11 +399,11 @@ export function hostedWorker(addon, networkFetch = (...args) => fetch(...args)) 
             if (status === 404 && kind === 'catalog') {
               const parts = route[2].split('/');
               const id = parts[3]?.replace(/\.json$/, '');
-              const reason = parts[2] !== 'tv' ? 'other_type' : !catalogs.some(row => row.id === id)
+              const reason = parts[2] !== 'tv' ? 'other_type' : id !== 'favourites' && !catalogs.some(row => row.id === id)
                 ? 'unknown_catalog' : !expandCatalogIds(JSON.parse(row.catalogs)).includes(id) ? 'disabled_catalog' : 'other_path';
               stream = { reason };
             }
-            context.waitUntil(observe(env.PROFILES, route[1], kind, status, start, stream)
+            context.waitUntil(observe(env.PROFILES, route[1], kind, status, start, stream || (detail ? {sample:detail+(artworkStatus ? '_'+artworkStatus : '')} : undefined))
               .catch(() => console.warn('Hosted counters unavailable')));
           };
         }
@@ -412,6 +416,18 @@ export function hostedWorker(addon, networkFetch = (...args) => fetch(...args)) 
           if (result) artworkStatus = 'HIT';
         }
         const render = async () => {
+          if (cacheKey && route[2].startsWith('/artwork/background/') && env.HOSTED_ASSETS?.fetch) {
+            const event = parseId(route[2].split('/').pop().slice(0,-4));
+            const [sport,promo,league,...badges] = backgroundInputs(event);
+            if (!promo && !league && !badges.length && sports.some(([id])=>id===sport)
+                && event.name !== 'No games today') {
+              const asset = await env.HOSTED_ASSETS.fetch(new Request(new URL('/themes/'+sport+'.png',url.origin))).catch(()=>null);
+              if (asset?.ok && asset.headers.get('content-type')==='image/png') {
+                artworkStatus='STATIC';
+                return new Response(asset.body,{headers:{'content-type':'image/png','cache-control':'public, max-age=86400'}});
+              }
+            }
+          }
           const { manifestUrl, favourites, hideEmpty, hideCollege } = kind === 'artwork' || kind === 'meta'
             ? {} : await decryptConfig(env.HOSTED_PROFILE_KEY, row);
           const runtime = {
@@ -455,7 +471,7 @@ export function hostedWorker(addon, networkFetch = (...args) => fetch(...args)) 
                 if (!result.ok || result.headers.get('content-type') !== 'image/png') return null;
                 const bytes = await result.arrayBuffer();
                 const headers = { 'content-type': 'image/png',
-                  'cache-control': result.headers.get('cache-control') || 'public, max-age=60' };
+                  'cache-control': (result.headers.get('cache-control') || 'public, max-age=60').replace(/max-age=3600$/, 'max-age=86400') };
                 result = new Response(bytes, { headers: result.headers });
                 context.waitUntil(cache.put(cacheKey, new Response(bytes, { headers })).catch(() => {}));
                 return { bytes, headers };
@@ -475,7 +491,7 @@ export function hostedWorker(addon, networkFetch = (...args) => fetch(...args)) 
           ).bind(row.install_hash).run().catch(() => {}));
         }
         const headers = new Headers(result.headers);
-        headers.set('cache-control', route[2].startsWith('/artwork/') ? 'private, max-age=300' : 'private, no-store');
+        headers.set('cache-control', route[2].startsWith('/artwork/') && result.ok ? (/max-age=60$/.test(result.headers.get('cache-control')) ? 'private, max-age=60' : 'private, max-age=3600') : 'private, no-store');
         headers.set('referrer-policy', 'no-referrer');
         if (artworkStatus) headers.set('x-sporthub-artwork-cache', artworkStatus);
         const response = new Response(result.body, { status: result.status, headers });

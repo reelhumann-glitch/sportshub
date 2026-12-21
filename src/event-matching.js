@@ -385,6 +385,7 @@ function mergeEvents(events, matchesFixture = fixtureComparator()) {
     else {
       for (const src of e.sourceIds) if (!match.sourceIds.some(x => x.provider === src.provider && x.id === src.id
           && Boolean(x.viaAio) === Boolean(src.viaAio))) match.sourceIds.push(src);
+      if (e.originalTeams) match.originalTeams = [...new Set([...(match.originalTeams || []),...e.originalTeams])];
       if (!match.poster && e.poster) match.poster = e.poster;
       if (!match.background && e.background) match.background = e.background;
       if (!match.landscapePoster && e.landscapePoster) match.landscapePoster = e.landscapePoster;
@@ -486,39 +487,92 @@ export function allowedLeague(event, rows) {
   return (!isLowerSoccer(event) || rows.some(row => row.id === 'league_' + lowerSoccerLeague(soccerCompetition(event.competition))[0]))
     && (!isArabianSoccer(event) || rows.some(row => row.group === 'arabian_soccer'));
 }
-function scheduledEvents({ fixtures, isUpcoming, formatTime }, catalog, env, availableCatalogs, now = Date.now()) {
+// Store only schedule-derived classification, never profile preferences or source IDs.
+export function prepareSchedule(fixtures) {
+  return fixtures.map(fixture => {
+    const e = fixtureEvent(fixture);
+    const restricted = isLowerSoccer(e) ? 'league_' + lowerSoccerLeague(soccerCompetition(e.competition))[0] :
+      isArabianSoccer(e) ? 'arabian_soccer' : '';
+    return [e.sport, e.sportLabel, e.name, Boolean(eligibleEvent(e.sport,e,null,e.competition)), collegeGame(e),restricted];
+  });
+}
+const processed = new WeakMap();
+export function scheduleIndex(schedule) {
+  if (processed.has(schedule)) return processed.get(schedule);
+  const index = schedule.fixtures.map((fixture,i) => {
+    const row = schedule.classification?.[i];
+    if (!row) return fixtureEvent(fixture);
+    return {...fixture,sport:row[0],sportLabel:row[1] ?? undefined,name:row[2],scheduleEligible:row[3],scheduleCollege:row[4],scheduleGate:row[5]};
+  });
+  processed.set(schedule,index);
+  return index;
+}
+// No profile URLs, local times, provider streams or live flags are kept here.
+const mergedSchedules = new Map();
+function mergedSchedule(schedule,catalog,env,availableCatalogs) {
+  const overview = !catalog.sport && (catalog.id==='live_now' || catalog.id==='upcoming_today');
+  const reusable = schedule.revision && !schedule.fixtures.some(f=>f.provider==='whatson');
+  const key = reusable && JSON.stringify([schedule.revision,env.SPORTHUB_HIDE_COLLEGE_GAMES,
+    availableCatalogs.filter(r=>r.sport).map(r=>r.id),overview ? null : catalog]);
+  if (key && mergedSchedules.has(key)) return mergedSchedules.get(key);
+  const {isUpcoming} = schedule;
   const priority = ['pwhl', 'espn', 'motogp', 'sportsdb', 'apisports', 'whatson'];
   const enabled = new Set(availableCatalogs.map(row => row.sport));
-  const candidates = fixtures.filter(fixture => fixture.provider !== 'whatson' || isUpcoming(fixture)).map(fixtureEvent)
-    .filter(event => allowedLeague(event, availableCatalogs) && matchesCatalog(event, catalog) && eligibleEvent(event.sport, event, null, event.competition)
+  const gates = new Set(availableCatalogs.map(row=>row.group || row.id));
+  const candidates = scheduleIndex(schedule).filter(fixture => fixture.provider !== 'whatson' || isUpcoming(fixture))
+    .filter(event => (event.scheduleGate == null ? allowedLeague(event, availableCatalogs) : !event.scheduleGate || gates.has(event.scheduleGate)) && matchesCatalog(event, catalog) && (event.scheduleEligible ?? eligibleEvent(event.sport, event, null, event.competition))
       && (!['winter', 'extreme'].includes(event.sport) || enabled.has(event.sport))
-      && (env.SPORTHUB_HIDE_COLLEGE_GAMES !== 'true' || !collegeGame(event)))
+      && (env.SPORTHUB_HIDE_COLLEGE_GAMES !== 'true' || !(event.scheduleCollege ?? collegeGame(event))))
+    .map(event => ({...event}))
     .sort((a, b) => priority.indexOf(a.provider) - priority.indexOf(b.provider) || a.start - b.start);
   const events = [];
   const bySport = new Map();
   const matchesFixture = fixtureComparator();
+  const windowMs = 20 * 60000;
   for (const event of candidates) {
-    let sportEvents = bySport.get(event.sport);
-    if (!sportEvents) {
-      sportEvents = [];
-      bySport.set(event.sport, sportEvents);
+    // Each fixture only needs comparisons in this time bucket and its neighbours.
+    // Keep insertion order when more than one source is a possible match.
+    let buckets = bySport.get(event.sport);
+    if (!buckets) bySport.set(event.sport,buckets = new Map());
+    const grouped = event.sport === 'mma';
+    const slot = grouped ? 0 : Math.floor(event.start/windowMs);
+    let sportEvents = buckets.get(slot);
+    if (!sportEvents) buckets.set(slot,sportEvents=[]);
+    let first = Infinity;
+    for (const k of grouped ? [slot] : [slot-1,slot,slot+1]) {
+      const indexes = buckets.get(k);
+      if (!indexes) continue;
+      for (const index of indexes) {
+        if (index >= first) break;
+        const previous = events[index];
+        if ((Math.abs(previous.start - event.start) < windowMs
+          || (grouped && event.provider === 'whatson' && previous.provider === 'whatson'))
+          && matchesFixture(previous, event)) { first = index; break; }
+      }
     }
-    const match = sportEvents.find(previous => (
-      Math.abs(previous.start - event.start) < 20 * 60000
-      || (event.sport === 'mma' && event.provider === 'whatson' && previous.provider === 'whatson')
-    ) && matchesFixture(previous, event));
+    const match = events[first];
     if (match) {
       mergeBadges(match, event);
       if (!match.status) match.status = event.status;
     }
     else {
-      sportEvents.push(event);
+      sportEvents.push(events.length);
       events.push(event);
     }
   }
+  events.sort((a,b)=>a.start-b.start);
+  if (key && events.length<=1500) {
+    if (mergedSchedules.size>=16) mergedSchedules.delete(mergedSchedules.keys().next().value);
+    mergedSchedules.set(key,events);
+  }
+  return events;
+}
+function scheduledEvents(schedule,catalog,env,availableCatalogs,now=Date.now()) {
+  const {isUpcoming,formatTime} = schedule;
+  const events = mergedSchedule(schedule,catalog,env,availableCatalogs);
   const liveOnly = catalog.id === 'live_now';
   const upcomingOnly = catalog.id === 'upcoming_today';
-  return events.sort((a, b) => a.start - b.start)
+  return events
     .filter(event => (!upcomingOnly && isLiveFixture(event) && event.start <= now)
       || (liveOnly && isAwaitingLiveStatus(event, now))
       || (!liveOnly && !isLiveFixture(event) && isUpcoming(event)))

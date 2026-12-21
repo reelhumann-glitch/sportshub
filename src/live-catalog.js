@@ -1,11 +1,12 @@
 import { recognizeListings } from './recognition.js';
 import { junk } from './match-confidence.js';
 import { snapshotSeconds, playableGraceMs, recentSnapshot, retainOnOutage } from './cache-policy.js';
-import { allowedLeague, cleanEventDescription, teamWords, mergeEvents, OPTIONAL_SPORT_IDS, norm, isLeagueChannel, fixtureComparator, sameFixture, fixtureEvent, isLiveFixture, scheduledEvents, findFixture } from './event-matching.js';
+import { scheduleIndex, allowedLeague, cleanEventDescription, teamWords, mergeEvents, OPTIONAL_SPORT_IDS, norm, isLeagueChannel, fixtureComparator, sameFixture, fixtureEvent, isLiveFixture, scheduledEvents, findFixture } from './event-matching.js';
 import { sourceStreams } from './stream-selection.js';
 import { discoverLiveEvents } from './provider-discovery.js';
 import { postedScheduleFixtures } from './fixtures.js';
 import { eligibleHeight } from './stream-quality.js';
+import { teamLabels } from './favourites.js';
 import { classifyLanguage, streamLanguageAllowed } from './stream-language.js';
 
 function indexKnownFixtures(fixtures, matchesFixture) {
@@ -117,6 +118,7 @@ async function checkAddOnCards(events, known, env, previous, now, liveScoreboard
           if (!card.sourceIds.some(existing => existing.id === source.id && existing.provider === source.provider
               && Boolean(existing.viaAio) === Boolean(source.viaAio))) card.sourceIds.push(source);
         }
+        card.originalTeams = [...new Set([...(card.originalTeams || []), ...teamLabels(event), ...(event.originalTeams || [])])];
         scoreboard.set(fixture, card);
         continue;
       }
@@ -388,13 +390,18 @@ async function catalogCards(events, known, env, now, liveScoreboard, cacheOption
 
 // Cache provider listings separately from scores. Never cache playback URLs.
 const pendingListings = new Map();
+const listingVersions = new WeakMap();
+function versioned(cards, hash, revision, at) {
+  if (revision && Array.isArray(cards)) listingVersions.set(cards,{hash,revision,at});
+  return cards;
+}
 export async function providerListings(env, options) {
   try {
     const settings = JSON.stringify([env.AIOSTREAMS_MANIFEST_URL, env.NUVIO_MANIFEST_URL, env.CNC_MANIFEST_URL, !!env.SPORTHUB_HOSTED]);
     const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(settings)))].map(b=>b.toString(16).padStart(2,'0')).join('');
     const key = new Request(new URL('/.sportshub-cache/listings/release-1/' + hash, options.origin));
     const saved = await options.cache?.match(key).then(r => r?.json()).catch(() => null);
-    if (saved?.at > Date.now() - 30000) return saved.cards;
+    if (saved?.at > Date.now() - 30000) return versioned(saved.cards,hash,saved.revision,saved.at);
     if (pendingListings.has(key.url)) return await pendingListings.get(key.url);
     const refresh = (async () => {
       const progress = { cards: [], failed: new Set() };
@@ -409,7 +416,9 @@ export async function providerListings(env, options) {
         }
       }
       if (options.cache && !progress.manifestFailed && !progress.failed.size) {
-        await options.cache.put(key, Response.json({ cards, at: Date.now() },
+        const at = Date.now(), revision = crypto.randomUUID();
+        versioned(cards,hash,revision,at);
+        await options.cache.put(key, Response.json({ cards, at, revision },
           { headers: { 'cache-control': 'public, max-age=120' } })).catch(() => {});
       }
       return cards;
@@ -422,18 +431,18 @@ export async function providerListings(env, options) {
   }
 }
 
-async function liveCatalogEvents(schedule, env, availableCatalogs, cacheOptions, now) {
+async function computeLive(schedule, env, availableCatalogs, cacheOptions, now) {
   const live = scheduledEvents(schedule, { id: 'live_now' }, env, availableCatalogs, now)
     .filter(event => event.sport !== 'other' && !/^(yes|true|1)$/i.test(event.postponed) &&
       !(event.end <= now));
   let known;
-  const knownFixtures = () => known ??= schedule.fixtures.map(fixtureEvent);
+  const knownFixtures = () => known ??= scheduleIndex(schedule);
   const catalogFirst = env.SPORTHUB_CATALOG_FIRST === 'true';
   const checkScoreboard = catalogFirst || env.SPORTHUB_CHECK_SCOREBOARD_STREAMS === 'true';
   const coldSchedule = env.SPORTHUB_FAST_RESPONSES === 'true' && schedule.partial && !schedule.cached;
-  const recognized = catalogFirst ? recognizeListings(await (cacheOptions.listings ||
-    providerListings(env, cacheOptions)), knownFixtures(), now).map(event => ({
-      ...event, description: cleanEventDescription(event.sport, event.competition, event.teamA, event.teamB, event.sportLabel)
+  const source = catalogFirst ? await (cacheOptions.listings || providerListings(env, cacheOptions)) : [];
+  const recognized = catalogFirst ? recognizeListings(source, knownFixtures(), now).map((event,i) => ({
+      ...event, originalTeams:teamLabels(source[i]), description: cleanEventDescription(event.sport, event.competition, event.teamA, event.teamB, event.sportLabel)
     })) : [];
   if (cacheOptions.report) {
     const report = cacheOptions.report;
@@ -473,11 +482,11 @@ async function liveCatalogEvents(schedule, env, availableCatalogs, cacheOptions,
         // kickoff. Scheduled-only fixtures never become waiting cards here.
         if (catalogFirst && current.upcoming && !isLiveFixture(current)) {
           if (!event.sourceIds?.length || current.start > checkedAt) return [];
-          return [{ ...current, upcoming: false, sourceIds: event.sourceIds,
+          return [{ ...current, originalTeams:event.originalTeams, upcoming: false, sourceIds: event.sourceIds,
             description: cleanEventDescription(current.sport, current.competition,
               current.teamA, current.teamB, current.sportLabel) }];
         }
-        return [{ ...current, sourceIds: event.sourceIds, broadcastEnd: event.broadcastEnd }];
+        return [{ ...current, originalTeams:event.originalTeams, sourceIds: event.sourceIds, broadcastEnd: event.broadcastEnd }];
       }
       return (env.SPORTHUB_HIDE_COLLEGE_GAMES !== 'true' || !event.college)
         && (!['winter', 'extreme'].includes(event.sport) || enabled.has(event.sport)) ? [event] : [];
@@ -517,4 +526,57 @@ async function liveCatalogEvents(schedule, env, availableCatalogs, cacheOptions,
   return [...live, ...mergeEvents(supplements)];
 }
 
-export { liveCatalogEvents };
+// Reuse a board only for identical provider and fixture generations. Never share
+// profile links or stream URLs. The client-facing IDs are built after filtering.
+const boards = new Map();
+const building = new Map();
+function remember(key, board) {
+  if (boards.size >= 12) boards.delete(boards.keys().next().value);
+  boards.set(key,board);
+}
+export async function liveCatalogEvents(schedule, env, rows, options, now) {
+  const build = () => computeLive(schedule,env,rows,options,now);
+  if (!schedule.revision || !options.cache || options.report || !options.listings) return build();
+  const source = await options.listings;
+  const version = listingVersions.get(source);
+  if (!version || !source.length) return build();
+  const gates = rows.filter(row => row.group === 'arabian_soccer' || (row.sport === 'soccer' && row.id.startsWith('league_')) ||
+    ['winter','extreme'].includes(row.sport)).map(row=>row.id);
+  const scope = JSON.stringify([version.hash, version.revision, schedule.revision, env.SPORTHUB_CLOCK_FORMAT,
+    env.SPORTHUB_TIME_ZONE, env.SPORTHUB_HIDE_COLLEGE_GAMES, gates]);
+  const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(scope));
+  const id = Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
+  const key = options.origin + '/.sportshub-cache/boards/101/' + id;
+  const memory = boards.get(key);
+  if (memory?.until > now) return memory.events;
+  if (building.has(key)) {
+    const shared = await building.get(key).catch(()=>null);
+    if (shared?.until > now) return shared.events;
+  }
+  const job = (async()=>{
+    const saved = await options.cache.match(new Request(key)).then(r=>r?.json()).catch(()=>null);
+    if (saved?.until > now && saved.events?.length) return saved;
+    const live = await build();
+    let until = Math.min(now + 30000,version.at+30000);
+    const bound = t => { if (t > now && t < until) until = t; };
+    for (const f of schedule.fixtures) {
+      bound(f.start); bound(f.end); bound(f.start+600000); bound(f.start+1200000);
+    }
+    const events = live.map(({raw,poster,background,landscapePoster,...event})=>{
+      bound(event.broadcastEnd);
+      return event;
+    });
+    const board = {events,until};
+    if (events.length && until>Date.now()) {
+      const save = options.cache.put(new Request(key),Response.json(board,{headers:{'cache-control':'public, max-age=30'}})).catch(()=>{});
+      if (options.waitUntil) options.waitUntil(save); else await save;
+    }
+    return board;
+  })();
+  if (building.size<16) building.set(key,job);
+  try {
+    const board = await job;
+    if (board.events.length && board.events.length<=300) remember(key,board);
+    return board.events;
+  } finally { if (building.get(key)===job) building.delete(key); }
+}

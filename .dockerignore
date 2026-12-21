@@ -15,3 +15,6 @@
 !docker/*.js
 !docker/*.mjs
 !docker/index.html
+
+!hosted/public/themes/
+!hosted/public/themes/*.png

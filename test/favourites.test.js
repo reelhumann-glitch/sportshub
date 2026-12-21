@@ -18,6 +18,6 @@ test('favourites put live games first, deduplicate and sort upcoming games',()=>
   assert.deepEqual(favouriteGames(preferences({ids}),[],[game,unrelated],[later,{...game},next]),[game,next,later]);
   assert.deepEqual(favouriteGames(preferences({ids,live:false}),[],[game],[next]),[next]);
   const rows = [{sport:'hockey',id:'sport_hockey'}];
-  assert.deepEqual(favouriteGames(preferences({ids}),rows,[game],[]),[]);
+  assert.deepEqual(favouriteGames(preferences({ids,includeHidden:false}),rows,[game],[]),[]);
   assert.deepEqual(favouriteGames(preferences({ids,includeHidden:true}),rows,[game],[]),[game]);
 });

@@ -1,6 +1,6 @@
-import { teamPicker } from './favourites.js?v=1.0.0';
-import { teams } from './team-index.js?v=1.0.0';
-import { catalogs, standardCatalogs } from './catalogs.js?v=1.0.0';
+import { teamPicker } from './favourites.js?v=1.0.1';
+import { teams } from './team-index.js?v=1.0.1';
+import { catalogs, standardCatalogs } from './catalogs.js?v=1.0.1';
 import { languages } from './languages.js';
 
 const timeZonePicker = document.querySelector('#time-zone');

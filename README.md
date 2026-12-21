@@ -10,7 +10,7 @@ Choose how you want to run the add-on. Both options use your configured AIOStrea
 
 Already using the hosted beta? Use your private management link to change settings. Updates are automatic. [Hosted service documentation](hosted/README.md)
 
-## SportsHub 1.0.0 · Self-hosted with GitHub and Cloudflare
+## SportsHub 1.0.1 · Self-hosted with GitHub and Cloudflare
 
 To upgrade, use the updater above and deploy to your existing Worker with `--keep-vars`. Keep the same install URL. Refresh the add-on in your player to load changed rows.
 

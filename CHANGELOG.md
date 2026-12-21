@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.1
+
+- Match favourite teams independently by name, alias or original listing. New selections include teams outside enabled sports by default. Show an empty card if requested.
+- Reuse schedule classifications, duplicate checks and compatible Live Now results without caching playback URLs.
+- Reuse 21 full-resolution backgrounds and cache stable artwork longer. Preserve the short retry for missing logos.
+- Docker users can pull the 1.0.1 image and recreate their container with the same data volume. Existing Cloudflare users can update the same Worker with --keep-vars.
+
 ## 1.0.0
 
 - Both setup wizards now offer a searchable Favourites row with live and upcoming games, display controls and team selection.
