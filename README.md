@@ -103,6 +103,11 @@ All catalogs are built from schedules and scoreboards. Cricket has its own catal
 
 Self-hosted operators can set `SPORTHUB_CHECK_SCOREBOARD_STREAMS` and `SPORTHUB_CHECK_LIVE_ADDON_STREAMS` to `true` to check for playable streams before showing live listings. Set `SPORTHUB_HIDE_EMPTY_LEAGUES` to `true` to show league rows only when they have live or upcoming fixtures today. Set `SPORTHUB_FAST_RESPONSES` to `true` to enable the faster response paths.
 
+Two optional self-hosted settings default to off.
+
+- `SPORTHUB_WAIT_FOR_ALL=true` waits for slower providers within their existing timeouts even in fast mode. This can increase lookup time when a provider is slow.
+- `SPORTHUB_SAMPLE_QUALITY=true` uses Worker background tasks to inspect up to four trusted playlists per lookup. Cold results may show unknown quality. Later requests can use the same worker’s cached results for 90 seconds. If a playlist omits bitrate, one same-origin media segment per feed (up to 8 MiB) can be downloaded to estimate Mbps. This consumes additional bandwidth. Encrypted and byte-range segments are skipped. Hosted instances and runtimes without background tasks keep the existing checks.
+
 Upcoming Today includes posted rugby, volleyball, and combat listings from WhatSportsOn. Set `SPORTHUB_POSTED_SCHEDULES=false` to disable this supplemental source.
 
 Successful TheSportsDB pages are cached separately for 20 minutes. SportsHub fetches at most five pages at a time, pauses further TheSportsDB requests if a batch returns HTTP 429, and reuses recent pages during the pause. Fixture diagnostics count reused pages as `cached` and skipped requests as `deferred`.

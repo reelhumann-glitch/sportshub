@@ -91,7 +91,7 @@ async function fetchStreams(sourceIds, env, diagnostics, timeout = 12000, preloa
   const all = Promise.allSettled(tasks);
   const onDemand = env.SPORTHUB_CATALOG_FIRST === 'true' && waitUntil && tasks.length > 1;
   let bounded = false;
-  if (waitUntil && env.SPORTHUB_FAST_RESPONSES === 'true') {
+  if (waitUntil && env.SPORTHUB_FAST_RESPONSES === 'true' && env.SPORTHUB_WAIT_FOR_ALL !== 'true') {
     let deadline;
     if (onDemand) {
       await Promise.race([all, ready, new Promise(resolve => {
@@ -127,6 +127,7 @@ async function fetchStreams(sourceIds, env, diagnostics, timeout = 12000, preloa
     const preferred = candidates.filter(candidate => streamLanguageAllowed(candidate, preference));
     metrics.languageExcluded = candidates.length - preferred.length;
     return rankStreams(preferred, {
+      sampleQuality: env.SPORTHUB_SAMPLE_QUALITY === 'true',
       preferEnglish, qualityFirst: true, metrics, waitUntil: env.SPORTHUB_HOSTED ? undefined : waitUntil, deduplicate: true, quick: env.SPORTHUB_FAST_RESPONSES === 'true',
       minimumHeight: parseInt(env.SPORTHUB_MIN_STREAM_RESOLUTION, 10) || 0,
       keepUnknown: !parseInt(env.SPORTHUB_MIN_STREAM_RESOLUTION, 10) || env.SPORTHUB_MIN_STREAM_RESOLUTION.endsWith(",unknown"),

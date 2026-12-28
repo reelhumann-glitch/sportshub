@@ -1,3 +1,4 @@
+import { inspect } from './segment-quality.js';
 const PLAYLIST_HOSTS = new Set([
   'nuviosports.xyz', 'stream.nuviosports.xyz',
   'live-pull.aisports.mobi', 'sonyeventsglobal.akamaized.net', 'sports.nebulapro.xyz'
@@ -111,9 +112,11 @@ function playlistRequest(stream) {
   return { url, headers, key: JSON.stringify([url, headers]) };
 }
 
-function probePlaylist({ key, url, headers }, timeout) {
+function probePlaylist({ key, url, headers }, timeout, sample = false) {
   if (pendingChecks.has(key)) return pendingChecks.get(key);
-  const probe = checkPlaylist(url, Object.fromEntries(headers), timeout).then(result => {
+  const work = sample ? inspect({ url, headers }).catch(() => undefined)
+    : checkPlaylist(url, Object.fromEntries(headers), timeout);
+  const probe = work.then(result => {
     if (result) {
       if (result.quality?.height) {
         if (recentResolutions.size >= PLAYLIST_HEALTH_CACHE_SIZE) recentResolutions.delete(recentResolutions.keys().next().value);
@@ -123,7 +126,7 @@ function probePlaylist({ key, url, headers }, timeout) {
       if (playlistHealth.size >= PLAYLIST_HEALTH_CACHE_SIZE) {
         playlistHealth.delete(playlistHealth.keys().next().value);
       }
-      playlistHealth.set(key, { result, expires: Date.now() + PLAYLIST_HEALTH_TTL });
+      playlistHealth.set(key, { result, expires: Date.now() + (sample && result.state === 'verified' ? 90000 : PLAYLIST_HEALTH_TTL) });
     }
     return result;
   }).finally(() => pendingChecks.delete(key));
@@ -133,7 +136,7 @@ function probePlaylist({ key, url, headers }, timeout) {
 
 export function streamIdentity({ stream, provider }) {
   return JSON.stringify([provider, stream.url, stream.infoHash, stream.fileIdx, stream.ytId,
-    stream.behaviorHints, stream.proxyHeaders]);
+    stream.behaviorHints, stream.proxyHeaders, stream.headers, stream.drm, stream.drmKey]);
 }
 
 export function eligibleHeight(stream, minimum, keepUnknown = true) {
@@ -162,7 +165,7 @@ function firstPerProvider(entries) {
   return [...first, ...remaining];
 }
 
-export async function rankStreams(candidates, { preferEnglish = true, quick = false, qualityFirst = false, minimumHeight = 0, keepUnknown = true, maximumPerAddon = Infinity, deduplicate = false, metrics, waitUntil } = {}) {
+export async function rankStreams(candidates, { preferEnglish = true, quick = false, sampleQuality = false, qualityFirst = false, minimumHeight = 0, keepUnknown = true, maximumPerAddon = Infinity, deduplicate = false, metrics, waitUntil } = {}) {
   const entries = candidates.map(candidate => ({
     ...candidate,
     languageRank: Number(candidate.language === 'english' || candidate.language === 'other')
@@ -183,7 +186,14 @@ export async function rankStreams(candidates, { preferEnglish = true, quick = fa
     queue.set(request.key, request);
   }
 
-  const requests = quick ? [...queue.values()].filter(request => !checks.has(request.key)).slice(0, PROBE_BATCH_SIZE)
+  // Optional sampling runs entirely after the response. Use the existing
+  // bounded, header-sensitive cache and never displace a playable cold link.
+  const background = sampleQuality && waitUntil;
+  if (background) {
+    const jobs = [...queue.values()].filter(request => !checks.has(request.key)).slice(0, 4);
+    if (jobs.length) waitUntil(Promise.allSettled(jobs.map(request => probePlaylist(request, 6500, true))));
+  }
+  const requests = background ? [] : quick ? [...queue.values()].filter(request => !checks.has(request.key)).slice(0, PROBE_BATCH_SIZE)
     : [...queue.values()];
   let started = 0;
   for (let offset = 0; offset < requests.length; offset += PROBE_BATCH_SIZE) {
@@ -201,7 +211,7 @@ export async function rankStreams(candidates, { preferEnglish = true, quick = fa
     if (started >= MAX_PROBES) break;
   }
 
-  if (quick && waitUntil) {
+  if (!background && quick && waitUntil) {
     // Spend at most four more playlist requests on previously unmeasured feeds.
     const unknown = new Set(entries.filter(entry => !entry.quality.height).map(entry => entry.request?.key));
     const extra = [...queue.values()].filter(request => unknown.has(request.key) && !checks.has(request.key)).slice(0, 4);
@@ -214,7 +224,7 @@ export async function rankStreams(candidates, { preferEnglish = true, quick = fa
     entry.state = result?.state;
     const measured = result?.quality;
     if (measured) {
-      entry.quality = { ...entry.quality, adaptive: measured.adaptive, height: measured.height || entry.quality.height,
+      entry.quality = { ...entry.quality, fps: measured.fps, adaptive: measured.adaptive, height: measured.height || entry.quality.height,
         ...(measured.bitrate && { bitrate: measured.bitrate, bitrateType: measured.bitrateType }) };
     }
   }
@@ -272,7 +282,7 @@ export async function rankStreams(candidates, { preferEnglish = true, quick = fa
       const resolutionLabel = quality.height ? `${quality.adaptive ? 'Up to ' : ''}${quality.height}p` : 'Quality unknown';
       const bitrateLabel = quality.bitrate ? `${Number((quality.bitrate / 1e6).toFixed(2))} Mbps ${quality.bitrateType}` : 'Bitrate unknown';
       const details = [...new Set([name, title, description].filter(Boolean)), `Addon: ${provider}`].join('\n');
-      const labels = [resolutionLabel, bitrateLabel, languageLabel || (language === 'english' ? 'English' : 'Language unverified')];
+      const labels = [resolutionLabel, ...(quality.fps ? [quality.fps + ' fps'] : []), bitrateLabel, languageLabel || (language === 'english' ? 'English' : 'Language unverified')];
       if (state === 'verified') labels.push('⚡ Verified');
       return { ...playback, name: labels.join(' · '), description: details };
     });
