@@ -18,3 +18,8 @@ test('international broadcaster labels do not imply English', () => {
   }
   assert.equal(streamLanguageAllowed(classifyLanguage({ title: 'Sky Sports [UK]' }), 'en'), true);
 });
+
+test('three-letter language tags still name the audio', () => {
+  for (const [title, code] of [['Feed ENG','en'],['[ITA] Feed 2','it'],['(FRA)','fr'],['ESP HD','es']])
+    assert.deepEqual(classifyLanguage({ title }).codes, [code], title);
+});

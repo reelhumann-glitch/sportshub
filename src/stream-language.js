@@ -9,7 +9,7 @@ const names = new Map();
 for (const [code, label, aliases] of languages) {
   labelByCode.set(code, label);
   names.set(normalize(label), code);
-  for (const alias of aliases.split(' ').filter(word => word.length > 3)) names.set(normalize(alias), code);
+  for (const alias of aliases.split(' ').filter(word => word.length > 2)) names.set(normalize(alias), code);
   for (const alias of [code, label, ...aliases.split(' ')]) codeByAlias.set(normalize(alias), code);
 }
 const englishBroadcaster = /\b(sky sports|espn(?! deportes)|tnt sports|fox sports|nbc sports|cbs sports|sportsnet|tsn|willow(?: sports)?|bbc sport|itv sport|premier sports|bt sport)\b/i;
