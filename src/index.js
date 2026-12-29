@@ -257,35 +257,43 @@ export default {
           if (preloaded.size >= (preloadMultiple ? 6 : 3)) break;
         }
       }
-      // Verified cards already carry sources. Try these before rebuilding provider
-      // catalogs. Reuse the same requests if discovery is needed.
-      if (catalogFirst && preloaded.size === sources.length && sources.length && !payload.upcoming) {
-        const direct = sources;
-        const show = url.searchParams.has('diagnostics');
-        const diagnostics = show || env.onStreamResult
-          ? direct.map(source => ({ provider: PROVIDER_LABELS[source.provider] })) : undefined;
-        const selection = diagnostics ? { knownSources, matchedEvents, newSources: 0 } : undefined;
-        let timer;
-        const ready = Promise.all([...preloaded.values()].map(item => item.streams)).then(() => true);
-        const settled = (catalogFirst && sources.length > 1) ||
-          await Promise.race([ready, new Promise(resolve => { timer = setTimeout(resolve, 2000); })]);
-        clearTimeout(timer);
-        if (settled) {
-          const streams = await fetchStreams(direct, env, diagnostics, undefined, preloaded, { waitUntil, started, selection });
-          if (streams.length) {
-            if (selection) selection.totalMs = Math.round(performance.now() - started);
-            env.onStreamResult?.(streams.length, diagnostics?.some(d => d.error || d.badGateway || d.timeout), undefined);
-            return json({ streams, diagnostics: show ? diagnostics : undefined, selection: show ? selection : undefined, cacheMaxAge: 2, staleRevalidate: 0, staleError: 0 },
-              200, { 'cache-control': 'no-store' });
-          }
-        }
-      }
-      if (canDiscover && payload.sport) {
+      let discoveryTask;
+      const discover = () => discoveryTask ||= (async () => {
         const startedGame = Number.isFinite(payload.start) && payload.start <= Date.now();
         const fixture = { ...payload, upcoming: payload.upcoming && !startedGame, status: payload.upcoming && !startedGame ? '' : 'live' };
         const discoveryEnv = fast && preloaded.size
           ? { ...env, reuseCatalogs: Boolean(waitUntil), SPORTHUB_CATALOG_TIMEOUT_MS: 3500 } : env;
-        const matches = (await allEvents(discoveryEnv, [fixture], fixture.sport, discovery).catch(error => { if (!preloaded.size) throw error; discovery.failed = true; return []; })).filter(event => sameFixture(event, fixture));
+        return (await allEvents(discoveryEnv, [fixture], fixture.sport, discovery).catch(error => {
+          if (!preloaded.size) throw error;
+          discovery.failed = true;
+          return [];
+        })).filter(event => sameFixture(event, fixture));
+      })();
+      // Give a verified source a head start. After that whichever finishes first
+      // wins: its own answer, or discovery with sources that can replace it.
+      if (catalogFirst && preloaded.size === sources.length && sources.length && !payload.upcoming) {
+        const show = url.searchParams.has('diagnostics');
+        const diagnostics = show || env.onStreamResult
+          ? sources.map(source => ({ provider: PROVIDER_LABELS[source.provider] })) : undefined;
+        const selection = diagnostics ? { knownSources, matchedEvents, newSources: 0 } : undefined;
+        let timer;
+        const known = fetchStreams(sources, env, diagnostics, undefined, preloaded, { waitUntil, started, selection });
+        known.catch(() => {});
+        const contenders = [known];
+        if (sources.length === 1 && payload.sport) contenders.push(new Promise(resolve => {
+          timer = setTimeout(() => discover().catch(() => {}).then(() => resolve([])), 2000);
+        }));
+        const streams = await Promise.race(contenders).finally(() => clearTimeout(timer));
+        if (streams.length) {
+          if (discoveryTask) waitUntil?.(discoveryTask);
+          if (selection) selection.totalMs = Math.round(performance.now() - started);
+          env.onStreamResult?.(streams.length, diagnostics?.some(d => d.error || d.badGateway || d.timeout), undefined);
+          return json({ streams, diagnostics: show ? diagnostics : undefined, selection: show ? selection : undefined, cacheMaxAge: 2, staleRevalidate: 0, staleError: 0 },
+            200, { 'cache-control': 'no-store' });
+        }
+      }
+      if (canDiscover && payload.sport) {
+        const matches = await discover();
         matchedEvents = matches.length;
         if (matches.length === 1) {
           for (const source of matches[0].sourceIds) {
