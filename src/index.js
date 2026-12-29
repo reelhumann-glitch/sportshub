@@ -269,17 +269,21 @@ export default {
           return [];
         })).filter(event => sameFixture(event, fixture));
       })();
-      // Give verified sources a head start, but let a usable result win even
-      // after speculative discovery has begun.
+      // Give a verified source a head start. After that whichever finishes first
+      // wins: its own answer, or discovery with sources that can replace it.
       if (catalogFirst && preloaded.size === sources.length && sources.length && !payload.upcoming) {
         const show = url.searchParams.has('diagnostics');
         const diagnostics = show || env.onStreamResult
           ? sources.map(source => ({ provider: PROVIDER_LABELS[source.provider] })) : undefined;
         const selection = diagnostics ? { knownSources, matchedEvents, newSources: 0 } : undefined;
         let timer;
-        if (sources.length === 1 && payload.sport) timer = setTimeout(discover, 2000);
-        const streams = await fetchStreams(sources, env, diagnostics, undefined, preloaded, { waitUntil, started, selection })
-          .finally(() => clearTimeout(timer));
+        const known = fetchStreams(sources, env, diagnostics, undefined, preloaded, { waitUntil, started, selection });
+        known.catch(() => {});
+        const contenders = [known];
+        if (sources.length === 1 && payload.sport) contenders.push(new Promise(resolve => {
+          timer = setTimeout(() => discover().catch(() => {}).then(() => resolve([])), 2000);
+        }));
+        const streams = await Promise.race(contenders).finally(() => clearTimeout(timer));
         if (streams.length) {
           if (discoveryTask) waitUntil?.(discoveryTask);
           if (selection) selection.totalMs = Math.round(performance.now() - started);
